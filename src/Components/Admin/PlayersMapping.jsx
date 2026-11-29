@@ -211,6 +211,53 @@ const PlayersMapping = () => {
         }
     };
 
+    const handleDownloadUnmatchedExcel = () => {
+        if (!importSummary?.unmatched?.length) {
+            toast.info('No unmatched players to export.');
+            return;
+        }
+
+        const dataToExport = importSummary.unmatched.map((u, idx) => {
+            let dobVal = u.dob || '';
+            if (!dobVal && Array.isArray(parsedRows) && u.row && parsedRows[u.row - 2]) {
+                const origRow = parsedRows[u.row - 2];
+                const rawDob = origRow['DOB'] ?? origRow['dob'] ?? origRow['Date of Birth'] ?? '';
+                dobVal = formatPreviewDob(rawDob);
+                if (dobVal === '—') dobVal = '';
+            }
+
+            return {
+                'S.No': idx + 1,
+                'Row': u.row || idx + 2,
+                'University': u.university || '',
+                'Name': u.name || '',
+                'AIU_ID': u.aiuId || '',
+                'DOB': dobVal,
+                'Reason': u.reason || 'University not found in database'
+            };
+        });
+
+        const worksheet = XLSX.utils.json_to_sheet(dataToExport);
+
+        worksheet['!cols'] = [
+            { wch: 6 },  // S.No
+            { wch: 8 },  // Row
+            { wch: 45 }, // University
+            { wch: 32 }, // Name
+            { wch: 24 }, // AIU_ID
+            { wch: 16 }, // DOB
+            { wch: 40 }  // Reason
+        ];
+
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, worksheet, 'Unmatched Players');
+
+        const fileBase = importFile?.name ? importFile.name.replace(/\.[^/.]+$/, '') : 'unmatched_players';
+        const dateStr = new Date().toISOString().slice(0, 10);
+        XLSX.writeFile(workbook, `${fileBase}_unmatched_${dateStr}.xlsx`);
+        toast.success(`Exported ${dataToExport.length} unmatched player(s) to Excel!`);
+    };
+
     const handleSyncWithRegistrations = async () => {
         setSyncing(true);
         try {
@@ -1145,15 +1192,51 @@ const PlayersMapping = () => {
                             </Box>
 
                             {importSummary.unmatched?.length > 0 && (
-                                <Alert severity="warning" sx={{ mb: 1.5 }}>
-                                    <Typography variant="caption" sx={{ fontWeight: 700, display: 'block', mb: 0.5 }}>
-                                        Unmatched Universities (not found in database):
-                                    </Typography>
-                                    {importSummary.unmatched.slice(0, 8).map((u, i) => (
-                                        <Typography key={i} variant="caption" sx={{ display: 'block' }}>
-                                            Row {u.row}: {u.university} — {u.name} ({u.aiuId})
+                                <Alert
+                                    severity="warning"
+                                    sx={{
+                                        mb: 1.5,
+                                        alignItems: 'flex-start',
+                                        '& .MuiAlert-message': { width: '100%' }
+                                    }}
+                                >
+                                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 1 }}>
+                                        <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#92400e' }}>
+                                            Unmatched Universities ({importSummary.unmatched.length} player{importSummary.unmatched.length === 1 ? '' : 's'} not found in database):
                                         </Typography>
-                                    ))}
+                                        <Button
+                                            variant="contained"
+                                            size="small"
+                                            startIcon={<FileDownloadOutlinedIcon sx={{ fontSize: 16 }} />}
+                                            onClick={handleDownloadUnmatchedExcel}
+                                            sx={{
+                                                bgcolor: '#d97706',
+                                                color: '#ffffff',
+                                                fontWeight: 700,
+                                                fontSize: '12px',
+                                                textTransform: 'none',
+                                                borderRadius: 1.5,
+                                                px: 1.5,
+                                                py: 0.4,
+                                                boxShadow: '0 2px 6px rgba(217, 119, 6, 0.25)',
+                                                '&:hover': { bgcolor: '#b45309' }
+                                            }}
+                                        >
+                                            Download Excel ({importSummary.unmatched.length})
+                                        </Button>
+                                    </Box>
+                                    <Box sx={{ maxHeight: 150, overflowY: 'auto', pr: 0.5 }}>
+                                        {importSummary.unmatched.slice(0, 10).map((u, i) => (
+                                            <Typography key={i} variant="caption" sx={{ display: 'block', color: '#78350f', lineHeight: 1.6 }}>
+                                                Row {u.row}: <strong>{u.university}</strong> — {u.name} ({u.aiuId})
+                                            </Typography>
+                                        ))}
+                                        {importSummary.unmatched.length > 10 && (
+                                            <Typography variant="caption" sx={{ color: '#b45309', fontStyle: 'italic', display: 'block', mt: 0.5 }}>
+                                                + {importSummary.unmatched.length - 10} more unmapped player(s) (click "Download Excel" to get all rows)
+                                            </Typography>
+                                        )}
+                                    </Box>
                                 </Alert>
                             )}
 
@@ -1172,20 +1255,43 @@ const PlayersMapping = () => {
                         </Box>
                     )}
                 </DialogContent>
-                <DialogActions sx={{ px: 3, py: 2 }}>
-                    <Button onClick={() => setImportModalOpen(false)} disabled={importing} sx={{ textTransform: 'none', color: '#64748b' }}>
-                        {importSummary ? 'Close' : 'Cancel'}
-                    </Button>
-                    {!importSummary && (
-                        <Button
-                            variant="contained"
-                            onClick={handleExecuteImport}
-                            disabled={importing || parsedRows.length === 0}
-                            sx={{ bgcolor: '#0b5299', textTransform: 'none', fontWeight: 600 }}
-                        >
-                            {importing ? <CircularProgress size={20} color="inherit" /> : `Map ${parsedRows.length} Player(s)`}
+                <DialogActions sx={{ px: 3, py: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Box>
+                        {importSummary?.unmatched?.length > 0 && (
+                            <Button
+                                variant="outlined"
+                                color="warning"
+                                size="small"
+                                startIcon={<FileDownloadOutlinedIcon />}
+                                onClick={handleDownloadUnmatchedExcel}
+                                sx={{
+                                    fontWeight: 700,
+                                    textTransform: 'none',
+                                    borderRadius: 1.5,
+                                    borderColor: '#d97706',
+                                    color: '#b45309',
+                                    '&:hover': { borderColor: '#b45309', bgcolor: '#fffbeb' }
+                                }}
+                            >
+                                Download Unmatched Excel ({importSummary.unmatched.length})
+                            </Button>
+                        )}
+                    </Box>
+                    <Box sx={{ display: 'flex', gap: 1 }}>
+                        <Button onClick={() => setImportModalOpen(false)} disabled={importing} sx={{ textTransform: 'none', color: '#64748b' }}>
+                            {importSummary ? 'Close' : 'Cancel'}
                         </Button>
-                    )}
+                        {!importSummary && (
+                            <Button
+                                variant="contained"
+                                onClick={handleExecuteImport}
+                                disabled={importing || parsedRows.length === 0}
+                                sx={{ bgcolor: '#0b5299', textTransform: 'none', fontWeight: 600 }}
+                            >
+                                {importing ? <CircularProgress size={20} color="inherit" /> : `Map ${parsedRows.length} Player(s)`}
+                            </Button>
+                        )}
+                    </Box>
                 </DialogActions>
             </Dialog>
 
