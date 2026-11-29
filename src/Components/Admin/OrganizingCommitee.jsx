@@ -399,9 +399,9 @@ const OrganizingCommitee = () => {
                     </Box>
 
                     {viewMode === 'cards' ? (
-                        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' }, gap: 2 }}>
+                        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' }, gap: 2, width: '100%', minWidth: 0 }}>
                             {members.map((member, index) => (
-                                <AnimatedCard key={member._id} delay={Math.min(index * 0.04, 0.25)} style={{ height: '100%', width: '100%' }}>
+                                <AnimatedCard key={member._id} delay={Math.min(index * 0.04, 0.25)} style={{ height: '100%', width: '100%', minWidth: 0 }}>
                                     <Paper
                                         variant="outlined"
                                         sx={{

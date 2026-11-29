@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
     Box,
     Typography,
@@ -55,6 +55,13 @@ import SaveIcon from '@mui/icons-material/Save';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlined';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import PaymentsIcon from '@mui/icons-material/Payments';
+import StorefrontIcon from '@mui/icons-material/Storefront';
+import CreditCardIcon from '@mui/icons-material/CreditCard';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import io from 'socket.io-client';
 import { toast } from 'sonner';
 import CustomTabs from '../Common/Tabs';
@@ -63,6 +70,7 @@ import { MEAL_TYPES, EVENT_NAME, ORGANIZATION_NAME } from '../../config/foodToke
 import { printFoodToken, printMultipleFoodTokens } from './FoodTokens/FoodTokenPrint';
 import { AnimatedCard, AnimatedText } from '../animations';
 import { formatDateDDMMYYYY } from '../../utils/dateUtils';
+import { IS_PAYMENT_TESTING, getEffectivePayableAmount, processOnlineMealPayment } from '../../utils/paymentService';
 
 const getTodayDateString = () => {
     const d = new Date();
@@ -121,6 +129,23 @@ const generateDateRange = (arrivalDate, departureDate) => {
         count++;
     }
     return dates.length > 0 ? dates : [startDate];
+};
+
+const isMealOptedForPerson = (person, date, meal) => {
+    if (!person) return false;
+    const mealKey = (meal || '').toLowerCase();
+
+    // Check mealPlan array if participant has a detailed meal schedule
+    if (Array.isArray(person.mealPlan) && person.mealPlan.length > 0) {
+        const dayEntry = person.mealPlan.find(m => m && (m.date === date || normalizeDateStr(m.date) === date));
+        if (dayEntry) {
+            return dayEntry[mealKey] !== false && dayEntry[mealKey] !== 0;
+        }
+        return false;
+    }
+
+    // Fallback: If person has foodWilling: 'Yes' (e.g. coach/manager without granular mealPlan)
+    return person.foodWilling === 'Yes';
 };
 
 const formatDateLabel = (dateStr) => {
@@ -198,10 +223,26 @@ const FoodTokens = () => {
 
     // Multi-Selection and University Bulk Issue State
     const [selectedPeopleRefs, setSelectedPeopleRefs] = useState([]);
+    const [expandedUniversities, setExpandedUniversities] = useState({});
+    const [paymentFilter, setPaymentFilter] = useState('ALL'); // 'ALL' | 'OFFLINE' | 'OFFLINE_PENDING'
+    const [confirmingPaymentRef, setConfirmingPaymentRef] = useState(null);
+    const [generatingPlayerTokensRef, setGeneratingPlayerTokensRef] = useState(null);
     const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
     const [bulkDialogPeople, setBulkDialogPeople] = useState([]);
     const [bulkDialogMeals, setBulkDialogMeals] = useState({});
     const [issuingMultiBulk, setIssuingMultiBulk] = useState(false);
+
+    // Dynamic Payment Modal State (Select Payment Mode: Offline / Online - Same as Registration)
+    const [paymentModal, setPaymentModal] = useState({
+        open: false,
+        step: 'select', // 'select' | 'offline' | 'online'
+        totalAmount: 0,
+        optedPlayersCount: 1,
+        targetPeople: [],
+        dialogSource: 'bulk' // 'bulk' | 'team'
+    });
+    const [submittingPayment, setSubmittingPayment] = useState(false);
+    const [onlinePaying, setOnlinePaying] = useState(false);
 
     // Missing Departure Details State (for players without departure date)
     const [missingDepPlayers, setMissingDepPlayers] = useState([]);
@@ -418,15 +459,10 @@ const FoodTokens = () => {
         }
     }, [fetchIssuedTokens, fetchRedeemedTokens, fetchAllTokens, tokenReportSubTab]);
 
-    const searchPeople = useCallback(async (query) => {
-        if (!query || !query.trim()) {
-            setPeopleList([]);
-            setLoadingPeople(false);
-            return;
-        }
+    const searchPeople = useCallback(async (query = '') => {
         setLoadingPeople(true);
         try {
-            const res = await foodTokenAPI.searchPeople(query.trim());
+            const res = await foodTokenAPI.searchPeople((query || '').trim());
             const data = await res.json();
             if (res.ok) {
                 const list = data.people || [];
@@ -556,9 +592,7 @@ const FoodTokens = () => {
                     fetchStats();
                     fetchTokensList();
                 } else if (activeTabRef.current === 'Issue Tokens') {
-                    if (searchQueryRef.current.trim()) {
-                        searchPeople(searchQueryRef.current);
-                    }
+                    searchPeople(searchQueryRef.current);
                     fetchMissingDeparturePlayers();
                 }
             });
@@ -578,18 +612,140 @@ const FoodTokens = () => {
         }
     }, [activeTab, fetchMissingDeparturePlayers]);
 
-    // Debounce search query - only runs when search query is typed
+    // Fetch food-opted participants (auto-loads university-wise list when search is empty, debounced when typing)
     useEffect(() => {
+        if (activeTab !== 'Issue Tokens') return;
         setSelectedPeopleRefs([]);
         if (!searchQuery.trim()) {
-            setPeopleList([]);
+            searchPeople('');
             return;
         }
         const timer = setTimeout(() => {
             searchPeople(searchQuery);
         }, 300);
         return () => clearTimeout(timer);
-    }, [searchQuery, searchPeople]);
+    }, [activeTab, searchQuery, searchPeople]);
+
+    const filteredPeopleList = useMemo(() => {
+        if (paymentFilter === 'OFFLINE') {
+            return peopleList.filter(p => p.mealPaymentMode === 'Offline');
+        }
+        if (paymentFilter === 'OFFLINE_PENDING') {
+            return peopleList.filter(p => p.mealPaymentMode === 'Offline' && p.mealPaymentStatus !== 'Paid');
+        }
+        return peopleList;
+    }, [peopleList, paymentFilter]);
+
+    const offlineCounts = useMemo(() => {
+        const offline = peopleList.filter(p => p.mealPaymentMode === 'Offline');
+        const pending = offline.filter(p => p.mealPaymentStatus !== 'Paid');
+        return { totalOffline: offline.length, pendingOffline: pending.length };
+    }, [peopleList]);
+
+    const universityGroups = useMemo(() => {
+        const groupMap = new Map();
+        filteredPeopleList.forEach((person) => {
+            const univName = (person.teamOrSport || 'Unknown University').trim() || 'Unknown University';
+            if (!groupMap.has(univName)) {
+                groupMap.set(univName, {
+                    universityName: univName,
+                    registrationId: person.registrationId || '',
+                    people: [],
+                    totalMealAmount: 0
+                });
+            }
+            const grp = groupMap.get(univName);
+            grp.people.push(person);
+            grp.totalMealAmount += Number(person.mealTotalAmount) || 0;
+        });
+        return Array.from(groupMap.values()).sort((a, b) => (
+            a.universityName.localeCompare(b.universityName)
+        ));
+    }, [filteredPeopleList]);
+
+    const handleConfirmOfflinePayment = async (person) => {
+        if (!person?.personRef) return;
+        setConfirmingPaymentRef(person.personRef);
+        try {
+            const res = await foodTokenAPI.confirmOfflinePayment({
+                registrationId: person.registrationId,
+                personRef: person.personRef
+            });
+            const data = await res.json();
+            if (res.ok) {
+                toast.success(data.message || 'Offline payment confirmed!');
+                const patchPayment = (p) => (
+                    p && p.personRef === person.personRef
+                        ? { ...p, ...(data.payment || {}), mealPaymentMode: 'Offline', mealPaymentStatus: 'Paid' }
+                        : p
+                );
+                setSelectedPerson(prev => patchPayment(prev));
+                setPeopleList(prev => prev.map(patchPayment));
+            } else {
+                toast.error(data.message || 'Failed to confirm offline payment');
+            }
+        } catch {
+            toast.error('Network error confirming offline payment');
+        } finally {
+            setConfirmingPaymentRef(null);
+        }
+    };
+
+    const handleGeneratePlayerOptedTokens = async (person, markPaid = false) => {
+        if (!person?.personRef) return;
+        if (person.hasDepartureDate === false || !person.departureDate) {
+            toast.error(`Cannot generate tokens: ${person.name} has no departure date.`);
+            return;
+        }
+        setGeneratingPlayerTokensRef(person.personRef);
+        try {
+            const res = await foodTokenAPI.generatePlayerTokens({
+                registrationId: person.registrationId,
+                personRef: person.personRef,
+                markPaid
+            });
+            const data = await res.json();
+            if (res.ok) {
+                toast.success(data.message || 'Food tokens generated!');
+                if (Array.isArray(data.printPayloads) && data.printPayloads.length > 0) {
+                    toast.info(`Sending ${data.printPayloads.length} token(s) to printer...`);
+                    await printMultipleFoodTokens(data.printPayloads);
+                }
+                searchPeople(searchQueryRef.current);
+                fetchStats();
+            } else {
+                toast.error(data.message || 'Failed to generate tokens');
+            }
+        } catch (err) {
+            toast.error('Failed to generate food tokens: ' + err.message);
+        } finally {
+            setGeneratingPlayerTokensRef(null);
+        }
+    };
+
+    const handleToggleUniversityExpand = (universityName) => {
+        setExpandedUniversities(prev => ({
+            ...prev,
+            [universityName]: prev[universityName] === false
+        }));
+    };
+
+    const handleToggleUniversitySelectAll = (groupPeople) => {
+        const groupEligible = groupPeople.filter(p => p.hasDepartureDate !== false && Boolean(p.departureDate && p.departureDate.trim()));
+        if (groupEligible.length === 0) {
+            toast.warning('No eligible participants with departure details in this university.');
+            return;
+        }
+        const groupRefs = groupEligible.map(p => p.personRef);
+        const allInGroupSelected = groupRefs.every(ref => selectedPeopleRefs.includes(ref));
+        setSelectedPeopleRefs(prev => {
+            if (allInGroupSelected) {
+                return prev.filter(ref => !groupRefs.includes(ref));
+            }
+            const nextSet = new Set([...prev, ...groupRefs]);
+            return Array.from(nextSet);
+        });
+    };
 
     // Issue Token for a specific meal and date
     const handleIssue = async (mealType, targetDate) => {
@@ -754,7 +910,7 @@ const FoodTokens = () => {
         }
     };
 
-    // Open Dialog for Team Tokens with day-wise checkboxes
+    // Open Dialog for Team Tokens with day-wise checkboxes (default to opted meals only)
     const handleOpenTeamDialog = () => {
         if (!selectedPerson || !selectedPerson.registrationId) return;
         if (selectedPerson.hasDepartureDate === false || !selectedPerson.departureDate) {
@@ -765,11 +921,27 @@ const FoodTokens = () => {
         const initialMap = {};
         stayDates.forEach(date => {
             MEAL_TYPES.forEach(meal => {
-                initialMap[`${date}_${meal}`] = true;
+                if (isMealOptedForPerson(selectedPerson, date, meal)) {
+                    initialMap[`${date}_${meal}`] = true;
+                }
             });
         });
         setSelectedTeamMeals(initialMap);
         setTeamDialogOpen(true);
+    };
+
+    const handleSetTeamOptedOnly = () => {
+        if (!selectedPerson) return;
+        const stayDates = generateDateRange(selectedPerson.arrivalDate, selectedPerson.departureDate);
+        const map = {};
+        stayDates.forEach(date => {
+            MEAL_TYPES.forEach(meal => {
+                if (isMealOptedForPerson(selectedPerson, date, meal)) {
+                    map[`${date}_${meal}`] = true;
+                }
+            });
+        });
+        setSelectedTeamMeals(map);
     };
 
     // Toggle specific meal in team dialog
@@ -918,7 +1090,10 @@ const FoodTokens = () => {
         const initialMap = {};
         dates.forEach(date => {
             MEAL_TYPES.forEach(meal => {
-                initialMap[`${date}_${meal}`] = true;
+                // Default check only the meals opted by at least one selected participant
+                if (targetPeople.some(p => isMealOptedForPerson(p, date, meal))) {
+                    initialMap[`${date}_${meal}`] = true;
+                }
             });
         });
 
@@ -975,6 +1150,20 @@ const FoodTokens = () => {
         setBulkDialogMeals(map);
     };
 
+    const handleSetBulkOptedOnly = () => {
+        if (!bulkDialogPeople || bulkDialogPeople.length === 0) return;
+        const dates = getPeopleStayDates(bulkDialogPeople);
+        const map = {};
+        dates.forEach(date => {
+            MEAL_TYPES.forEach(meal => {
+                if (bulkDialogPeople.some(p => isMealOptedForPerson(p, date, meal))) {
+                    map[`${date}_${meal}`] = true;
+                }
+            });
+        });
+        setBulkDialogMeals(map);
+    };
+
     const handleConfirmMultiBulkIssue = async () => {
         if (!bulkDialogPeople || bulkDialogPeople.length === 0) return;
 
@@ -1018,6 +1207,183 @@ const FoodTokens = () => {
             toast.error('Bulk issue failed: ' + err.message);
         } finally {
             setIssuingMultiBulk(false);
+        }
+    };
+
+    // Check if any participants in bulk modal have pending payment
+    const bulkPendingPaymentInfo = useMemo(() => {
+        if (!bulkDialogPeople || bulkDialogPeople.length === 0) {
+            return { hasPending: false, totalAmount: 0, pendingPeople: [] };
+        }
+        const pendingPeople = bulkDialogPeople.filter(p => {
+            const isPaid = String(p.mealPaymentStatus || '').trim().toLowerCase() === 'paid';
+            const hasAmount = Number(p.mealTotalAmount || 0) > 0;
+            // Only pending if payment is NOT marked as Paid
+            return hasAmount && !isPaid;
+        });
+        const totalAmount = pendingPeople.reduce((sum, p) => sum + Number(p.mealTotalAmount || 0), 0);
+        return {
+            hasPending: pendingPeople.length > 0,
+            totalAmount,
+            pendingPeople
+        };
+    }, [bulkDialogPeople]);
+
+    // Check if team/single selected participant has pending payment
+    const teamPendingPaymentInfo = useMemo(() => {
+        if (!selectedPerson) return { hasPending: false, totalAmount: 0, pendingPeople: [] };
+        const isPaid = String(selectedPerson.mealPaymentStatus || '').trim().toLowerCase() === 'paid';
+        const hasAmount = Number(selectedPerson.mealTotalAmount || 0) > 0;
+        const hasPending = hasAmount && !isPaid;
+        return {
+            hasPending,
+            totalAmount: Number(selectedPerson.mealTotalAmount || 0),
+            pendingPeople: hasPending ? [selectedPerson] : []
+        };
+    }, [selectedPerson]);
+
+    // Action button handlers: if payment is pending, prompt payment modal; otherwise issue & print
+    const handleBulkActionButtonClick = () => {
+        if (selectedBulkCount === 0) {
+            toast.warning('Please select at least one coupon to issue');
+            return;
+        }
+        if (bulkPendingPaymentInfo.hasPending) {
+            setPaymentModal({
+                open: true,
+                step: 'select',
+                totalAmount: bulkPendingPaymentInfo.totalAmount,
+                optedPlayersCount: bulkPendingPaymentInfo.pendingPeople.length,
+                targetPeople: bulkPendingPaymentInfo.pendingPeople,
+                dialogSource: 'bulk'
+            });
+        } else {
+            handleConfirmMultiBulkIssue();
+        }
+    };
+
+    const handleTeamActionButtonClick = () => {
+        if (selectedTeamCount === 0) {
+            toast.warning('Please select at least one coupon to issue');
+            return;
+        }
+        if (teamPendingPaymentInfo.hasPending) {
+            setPaymentModal({
+                open: true,
+                step: 'select',
+                totalAmount: teamPendingPaymentInfo.totalAmount,
+                optedPlayersCount: 1,
+                targetPeople: [selectedPerson],
+                dialogSource: 'team'
+            });
+        } else {
+            handleConfirmTeamIssue();
+        }
+    };
+
+    const handleConfirmOfflineAndIssue = async () => {
+        const { targetPeople, dialogSource } = paymentModal;
+        if (!targetPeople || targetPeople.length === 0) return;
+
+        setSubmittingPayment(true);
+        try {
+            const personRefs = targetPeople.map(p => p.personRef);
+            const res = await foodTokenAPI.confirmPayment({
+                personRefs,
+                registrationId: targetPeople[0]?.registrationId,
+                paymentMode: 'Offline'
+            });
+            const data = await res.json();
+            if (res.ok) {
+                toast.success(data.message || 'Offline payment confirmed successfully!');
+                const patchPayment = (p) => {
+                    if (!p) return p;
+                    const isMatched = personRefs.some(ref => String(ref) === String(p.personRef));
+                    return isMatched ? { ...p, mealPaymentMode: 'Offline', mealPaymentStatus: 'Paid' } : p;
+                };
+                setSelectedPerson(prev => patchPayment(prev));
+                setPeopleList(prev => prev.map(patchPayment));
+                setBulkDialogPeople(prev => prev.map(patchPayment));
+                setPaymentModal(prev => ({ ...prev, open: false }));
+
+                if (dialogSource === 'bulk') {
+                    await handleConfirmMultiBulkIssue();
+                } else {
+                    await handleConfirmTeamIssue();
+                }
+            } else {
+                toast.error(data.message || 'Failed to confirm offline payment');
+            }
+        } catch (err) {
+            toast.error('Payment confirmation error: ' + err.message);
+        } finally {
+            setSubmittingPayment(false);
+        }
+    };
+
+    const handleOnlinePayAndIssue = async () => {
+        const { targetPeople, dialogSource } = paymentModal;
+        if (!targetPeople || targetPeople.length === 0) return;
+
+        setOnlinePaying(true);
+        try {
+            const payablePlayers = targetPeople.map(p => ({
+                playerName: p.name || p.playerName,
+                mobileNo: p.identifier || p.mobileNo,
+                foodWilling: p.foodWilling || 'Yes',
+                arrivalDate: p.arrivalDate,
+                departureDate: p.departureDate,
+                mealPlan: p.mealPlan || []
+            }));
+
+            const firstPayer = targetPeople[0];
+            const paymentResult = await processOnlineMealPayment({
+                universityName: firstPayer.teamOrSport || '',
+                players: payablePlayers,
+                commonPlayerDetails: {},
+                payerName: firstPayer.name || firstPayer.playerName || '',
+                payerContact: firstPayer.identifier || firstPayer.mobileNo || '',
+                payerEmail: ''
+            });
+
+            const personRefs = targetPeople.map(p => p.personRef);
+            const res = await foodTokenAPI.confirmPayment({
+                personRefs,
+                registrationId: firstPayer.registrationId,
+                paymentMode: 'Online',
+                orderId: paymentResult.orderId,
+                paymentId: paymentResult.paymentId
+            });
+            const data = await res.json();
+
+            if (res.ok) {
+                toast.success(data.message || 'Online payment verified & confirmed!');
+                const patchPayment = (p) => {
+                    if (!p) return p;
+                    const isMatched = personRefs.some(ref => String(ref) === String(p.personRef));
+                    return isMatched ? { ...p, mealPaymentMode: 'Online', mealPaymentStatus: 'Paid' } : p;
+                };
+                setSelectedPerson(prev => patchPayment(prev));
+                setPeopleList(prev => prev.map(patchPayment));
+                setBulkDialogPeople(prev => prev.map(patchPayment));
+                setPaymentModal(prev => ({ ...prev, open: false }));
+
+                if (dialogSource === 'bulk') {
+                    await handleConfirmMultiBulkIssue();
+                } else {
+                    await handleConfirmTeamIssue();
+                }
+            } else {
+                toast.error(data.message || 'Online payment confirmation failed on server.');
+            }
+        } catch (err) {
+            if (err?.message === 'PAYMENT_CANCELLED') {
+                toast.info('Online payment cancelled. You can retry or switch to Offline mode.');
+            } else {
+                toast.error(err?.message || 'Online payment failed. Please try again.');
+            }
+        } finally {
+            setOnlinePaying(false);
         }
     };
 
@@ -1205,12 +1571,27 @@ const FoodTokens = () => {
             {/* ============================================================= */}
             {activeTab === 'Issue Tokens' && (
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                    {/* Top: Participant Search & List */}
+                    {/* Top: Food-Opted Participants (University-Wise) & Search */}
                     <Box sx={{ width: '100%' }}>
                         <Paper sx={{ p: 2.5, borderRadius: 3 }}>
-                            <Typography sx={{ fontWeight: 700, color: '#0b5299', fontSize: '16px', mb: 2 }}>
-                                Search Eligible People
-                            </Typography>
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+                                <Typography sx={{ fontWeight: 700, color: '#0b5299', fontSize: '16px' }}>
+                                    Food-Opted Participants (University-wise)
+                                </Typography>
+                                <Stack direction="row" spacing={1} alignItems="center">
+                                    <Chip
+                                        size="small"
+                                        icon={<GroupsIcon sx={{ fontSize: '15px !important' }} />}
+                                        label={`${universityGroups.length} ${universityGroups.length === 1 ? 'University' : 'Universities'}`}
+                                        sx={{ bgcolor: '#eff6ff', color: '#0b5299', fontWeight: 700, fontSize: '12px' }}
+                                    />
+                                    <Chip
+                                        size="small"
+                                        label={`${peopleList.length} Opted`}
+                                        sx={{ bgcolor: '#dcfce7', color: '#15803d', fontWeight: 700, fontSize: '12px' }}
+                                    />
+                                </Stack>
+                            </Box>
 
                             <TextField
                                 fullWidth
@@ -1229,10 +1610,7 @@ const FoodTokens = () => {
                                             <InputAdornment position="end">
                                                 <IconButton
                                                     size="small"
-                                                    onClick={() => {
-                                                        setSearchQuery('');
-                                                        setPeopleList([]);
-                                                    }}
+                                                    onClick={() => setSearchQuery('')}
                                                     edge="end"
                                                 >
                                                     <CancelIcon fontSize="small" sx={{ color: '#94a3b8' }} />
@@ -1241,29 +1619,75 @@ const FoodTokens = () => {
                                         ) : null
                                     }
                                 }}
-                                sx={{ mb: searchQuery.trim() ? 2 : 0 }}
+                                sx={{ mb: 1.5 }}
                             />
+
+                            {/* Payment Mode Filter Pills */}
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 2 }}>
+                                <Chip
+                                    size="small"
+                                    clickable
+                                    label={`All Food-Opted (${peopleList.length})`}
+                                    onClick={() => setPaymentFilter('ALL')}
+                                    sx={{
+                                        fontWeight: 700,
+                                        fontSize: '12px',
+                                        bgcolor: paymentFilter === 'ALL' ? '#0b5299' : '#f1f5f9',
+                                        color: paymentFilter === 'ALL' ? '#ffffff' : '#475569'
+                                    }}
+                                />
+                                <Chip
+                                    size="small"
+                                    clickable
+                                    icon={<StorefrontIcon sx={{ fontSize: '15px !important', color: paymentFilter === 'OFFLINE' ? '#ffffff !important' : '#b45309 !important' }} />}
+                                    label={`Offline Mode (${offlineCounts.totalOffline})`}
+                                    onClick={() => setPaymentFilter('OFFLINE')}
+                                    sx={{
+                                        fontWeight: 700,
+                                        fontSize: '12px',
+                                        bgcolor: paymentFilter === 'OFFLINE' ? '#d06c38' : '#fff7ed',
+                                        color: paymentFilter === 'OFFLINE' ? '#ffffff' : '#c2410c',
+                                        border: '1px solid #fed7aa'
+                                    }}
+                                />
+                                <Chip
+                                    size="small"
+                                    clickable
+                                    icon={<PaymentsIcon sx={{ fontSize: '15px !important', color: paymentFilter === 'OFFLINE_PENDING' ? '#ffffff !important' : '#b45309 !important' }} />}
+                                    label={`Offline Pending (${offlineCounts.pendingOffline})`}
+                                    onClick={() => setPaymentFilter('OFFLINE_PENDING')}
+                                    sx={{
+                                        fontWeight: 700,
+                                        fontSize: '12px',
+                                        bgcolor: paymentFilter === 'OFFLINE_PENDING' ? '#b45309' : '#fef3c7',
+                                        color: paymentFilter === 'OFFLINE_PENDING' ? '#ffffff' : '#92400e',
+                                        border: '1px solid #fde68a'
+                                    }}
+                                />
+                            </Box>
 
                             {loadingPeople ? (
                                 <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
                                     <CircularProgress size={32} sx={{ color: '#0b5299' }} />
                                 </Box>
-                            ) : !searchQuery.trim() ? (
-                                null
-                            ) : peopleList.length === 0 ? (
+                            ) : filteredPeopleList.length === 0 ? (
                                 <Box sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}>
                                     <PersonIcon sx={{ fontSize: 44, color: '#cbd5e1', mb: 1 }} />
-                                    <Typography variant="body2">No matching players, coaches, or managers found for "{searchQuery}".</Typography>
+                                    <Typography variant="body2">
+                                        {searchQuery.trim()
+                                            ? `No matching food-opted players found for "${searchQuery}".`
+                                            : paymentFilter !== 'ALL'
+                                                ? 'No players found for the selected Offline payment filter.'
+                                                : 'No players have opted for meals yet.'}
+                                    </Typography>
                                 </Box>
                             ) : (
                                 <Box>
-                                    {/* University / Multi-Selection Action Toolbar */}
+                                    {/* Global Selection Action Toolbar */}
                                     {(() => {
-                                        const eligiblePeople = peopleList.filter(p => p.hasDepartureDate !== false && Boolean(p.departureDate && p.departureDate.trim()));
+                                        const eligiblePeople = filteredPeopleList.filter(p => p.hasDepartureDate !== false && Boolean(p.departureDate && p.departureDate.trim()));
                                         const isAllSelected = eligiblePeople.length > 0 && selectedPeopleRefs.length === eligiblePeople.length;
                                         const isSomeSelected = selectedPeopleRefs.length > 0 && !isAllSelected;
-                                        const detectedUniv = peopleList[0]?.teamOrSport || '';
-                                        const isUniformUniv = peopleList.every(p => p.teamOrSport === detectedUniv);
 
                                         return (
                                             <Paper
@@ -1282,7 +1706,6 @@ const FoodTokens = () => {
                                                     gap: 1.5
                                                 }}
                                             >
-                                                {/* Left: Checkbox & Info */}
                                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
                                                     <FormControlLabel
                                                         control={
@@ -1301,26 +1724,11 @@ const FoodTokens = () => {
                                                         }
                                                         label={
                                                             <Typography sx={{ fontSize: '14px', fontWeight: 700, color: '#0f172a' }}>
-                                                                Select All ({eligiblePeople.length}{eligiblePeople.length < peopleList.length ? ` / ${peopleList.length}` : ''})
+                                                                Select All ({eligiblePeople.length}{eligiblePeople.length < filteredPeopleList.length ? ` / ${filteredPeopleList.length}` : ''})
                                                             </Typography>
                                                         }
                                                         sx={{ mr: 0 }}
                                                     />
-
-                                                    {isUniformUniv && detectedUniv && (
-                                                        <Chip
-                                                            size="small"
-                                                            icon={<GroupsIcon sx={{ fontSize: '16px !important' }} />}
-                                                            label={detectedUniv}
-                                                            sx={{
-                                                                fontWeight: 700,
-                                                                fontSize: '12px',
-                                                                bgcolor: '#ffffff',
-                                                                color: '#0b5299',
-                                                                border: '1px solid #93c5fd'
-                                                            }}
-                                                        />
-                                                    )}
 
                                                     <Chip
                                                         size="small"
@@ -1345,9 +1753,8 @@ const FoodTokens = () => {
                                                     )}
                                                 </Box>
 
-                                                {/* Right: Actions */}
-                                                <Stack direction="row" spacing={1.5} alignItems="center">
-                                                    {selectedPeopleRefs.length > 0 && selectedPeopleRefs.length < eligiblePeople.length && (
+                                                <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
+                                                    {selectedPeopleRefs.length > 0 && (
                                                         <Button
                                                             variant="contained"
                                                             size="small"
@@ -1392,145 +1799,280 @@ const FoodTokens = () => {
                                         );
                                     })()}
 
-                                    {/* People Cards Grid */}
-                                    <Box sx={{
-                                        display: 'grid',
-                                        gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(3, 1fr)' },
-                                        gap: 1.5,
-                                        maxHeight: '320px',
-                                        overflowY: 'auto',
-                                        pr: 0.5
-                                    }}>
-                                        {peopleList.map((person) => {
-                                            const isSelected = selectedPerson?.personRef === person.personRef;
-                                            const isChecked = selectedPeopleRefs.includes(person.personRef);
-                                            const issuedCount = Object.keys(person.tokensToday || {}).length;
-                                            const hasDep = person.hasDepartureDate !== false && Boolean(person.departureDate && person.departureDate.trim());
+                                    {/* University-wise Groups */}
+                                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, maxHeight: '520px', overflowY: 'auto', pr: 0.5 }}>
+                                        {universityGroups.map((group) => {
+                                            const isExpanded = expandedUniversities[group.universityName] !== false;
+                                            const groupEligible = group.people.filter(
+                                                p => p.hasDepartureDate !== false && Boolean(p.departureDate && p.departureDate.trim())
+                                            );
+                                            const groupRefs = groupEligible.map(p => p.personRef);
+                                            const selectedInGroup = groupRefs.filter(ref => selectedPeopleRefs.includes(ref)).length;
+                                            const isGroupAllSelected = groupRefs.length > 0 && selectedInGroup === groupRefs.length;
+                                            const isGroupSomeSelected = selectedInGroup > 0 && !isGroupAllSelected;
 
                                             return (
-                                                <Box
-                                                    key={`${person.personType}-${person.personRef}`}
-                                                    onClick={() => {
-                                                        setSelectedPerson(person);
-                                                        setSelectedDateFilter('ALL');
-                                                        setSelectedCardDate(null);
-                                                    }}
+                                                <Paper
+                                                    key={group.universityName}
+                                                    variant="outlined"
                                                     sx={{
-                                                        p: 1.5,
-                                                        mb: 1.5,
-                                                        borderRadius: 2,
-                                                        cursor: 'pointer',
-                                                        border: isSelected
-                                                            ? '2px solid #0b5299'
-                                                            : !hasDep
-                                                                ? '1px dashed #f97316'
-                                                                : isChecked
-                                                                    ? '2px solid #3b82f6'
-                                                                    : '1px solid #e2e8f0',
-                                                        bgcolor: isSelected
-                                                            ? '#f0f7ff'
-                                                            : !hasDep
-                                                                ? '#fffaf0'
-                                                                : isChecked
-                                                                    ? '#f8fafc'
-                                                                    : '#ffffff',
-                                                        opacity: !hasDep && !isSelected ? 0.78 : 1,
-                                                        boxShadow: isChecked || isSelected ? '0 2px 8px rgba(11, 82, 153, 0.08)' : 'none',
-                                                        transition: 'all 0.2s',
-                                                        '&:hover': {
-                                                            bgcolor: isSelected ? '#f0f7ff' : !hasDep ? '#fff7ed' : '#f8fafc',
-                                                            borderColor: !hasDep ? '#ea580c' : '#0b5299'
-                                                        }
+                                                        borderRadius: 2.5,
+                                                        borderColor: '#cbd5e1',
+                                                        overflow: 'hidden',
+                                                        bgcolor: '#ffffff'
                                                     }}
                                                 >
-                                                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                                            <Tooltip title={!hasDep ? "Departure date missing. Add departure details below to enable food tokens." : ""}>
-                                                                <span>
-                                                                    <Checkbox
-                                                                        size="small"
-                                                                        checked={isChecked}
-                                                                        disabled={!hasDep}
-                                                                        onClick={(e) => {
-                                                                            e.stopPropagation();
-                                                                            handleTogglePersonSelect(person.personRef);
-                                                                        }}
-                                                                        sx={{
-                                                                            p: 0,
-                                                                            color: !hasDep ? '#cbd5e1' : '#94a3b8',
-                                                                            '&.Mui-checked': { color: '#0b5299' }
-                                                                        }}
-                                                                    />
-                                                                </span>
-                                                            </Tooltip>
-                                                            <Typography sx={{ fontWeight: 700, fontSize: '15px', color: !hasDep ? '#64748b' : '#0f172a' }}>
-                                                                {person.name}
+                                                    {/* University Group Header */}
+                                                    <Box
+                                                        onClick={() => handleToggleUniversityExpand(group.universityName)}
+                                                        sx={{
+                                                            px: 2,
+                                                            py: 1.25,
+                                                            bgcolor: '#f8fafc',
+                                                            borderBottom: isExpanded ? '1px solid #e2e8f0' : 'none',
+                                                            display: 'flex',
+                                                            alignItems: 'center',
+                                                            justifyContent: 'space-between',
+                                                            flexWrap: 'wrap',
+                                                            gap: 1.5,
+                                                            cursor: 'pointer',
+                                                            '&:hover': { bgcolor: '#f1f5f9' }
+                                                        }}
+                                                    >
+                                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                                                            <Checkbox
+                                                                size="small"
+                                                                checked={isGroupAllSelected}
+                                                                indeterminate={isGroupSomeSelected}
+                                                                disabled={groupEligible.length === 0}
+                                                                onClick={(e) => e.stopPropagation()}
+                                                                onChange={() => handleToggleUniversitySelectAll(group.people)}
+                                                                sx={{
+                                                                    p: 0.25,
+                                                                    color: '#0b5299',
+                                                                    '&.Mui-checked': { color: '#0b5299' },
+                                                                    '&.MuiCheckbox-indeterminate': { color: '#0b5299' }
+                                                                }}
+                                                            />
+                                                            <GroupsIcon sx={{ color: '#0b5299', fontSize: 20 }} />
+                                                            <Typography sx={{ fontWeight: 800, color: '#0f172a', fontSize: '14.5px' }}>
+                                                                {group.universityName}
                                                             </Typography>
-                                                        </Box>
-                                                        <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center' }}>
-                                                            {!hasDep && (
+                                                            <Chip
+                                                                size="small"
+                                                                label={`${group.people.length} ${group.people.length === 1 ? 'Player' : 'Players'}`}
+                                                                sx={{
+                                                                    height: 22,
+                                                                    fontSize: '11px',
+                                                                    fontWeight: 700,
+                                                                    bgcolor: '#e0f2fe',
+                                                                    color: '#0369a1'
+                                                                }}
+                                                            />
+                                                            {group.totalMealAmount > 0 && (
                                                                 <Chip
                                                                     size="small"
-                                                                    label="⚠️ No Departure"
+                                                                    label={`Total: ₹${group.totalMealAmount.toLocaleString('en-IN')}`}
                                                                     sx={{
-                                                                        fontSize: '10px',
+                                                                        height: 22,
+                                                                        fontSize: '11px',
                                                                         fontWeight: 700,
-                                                                        height: 20,
-                                                                        bgcolor: '#ffedd5',
-                                                                        color: '#c2410c',
-                                                                        border: '1px solid #fed7aa'
+                                                                        bgcolor: '#dcfce7',
+                                                                        color: '#15803d'
                                                                     }}
                                                                 />
                                                             )}
-                                                            <Chip
+                                                        </Box>
+
+                                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                                            <Button
+                                                                variant="outlined"
                                                                 size="small"
-                                                                label={person.roleLabel}
-                                                                sx={{
-                                                                    fontSize: '11px',
-                                                                    fontWeight: 600,
-                                                                    bgcolor: person.personType === 'MANAGER' ? '#f3e8ff' : person.personType === 'COACH' ? '#dcfce7' : '#e0f2fe',
-                                                                    color: person.personType === 'MANAGER' ? '#7e22ce' : person.personType === 'COACH' ? '#15803d' : '#0369a1'
+                                                                startIcon={<PrintIcon sx={{ fontSize: 15 }} />}
+                                                                disabled={groupEligible.length === 0}
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    handleOpenBulkDialog(groupEligible);
                                                                 }}
-                                                            />
+                                                                sx={{
+                                                                    borderColor: '#d06c38',
+                                                                    color: '#d06c38',
+                                                                    textTransform: 'none',
+                                                                    fontWeight: 700,
+                                                                    fontSize: '12px',
+                                                                    borderRadius: 1.5,
+                                                                    py: 0.4,
+                                                                    '&:hover': { borderColor: '#b85928', bgcolor: '#fff5f0' }
+                                                                }}
+                                                            >
+                                                                Issue University ({groupEligible.length})
+                                                            </Button>
+                                                            <IconButton size="small" sx={{ color: '#475569' }}>
+                                                                {isExpanded ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+                                                            </IconButton>
                                                         </Box>
                                                     </Box>
 
-                                                    <Typography sx={{ fontSize: '13px', color: '#475569', mt: 0.5, pl: 3.5 }}>
-                                                        {person.teamOrSport}
-                                                    </Typography>
-
-                                                    {person.arrivalDate && (
-                                                        <Typography sx={{
-                                                            fontSize: '12px',
-                                                            color: !hasDep ? '#c2410c' : '#0b5299',
-                                                            fontWeight: 600,
-                                                            mt: 0.5,
-                                                            pl: 3.5
+                                                    {/* University Players Grid */}
+                                                    {isExpanded && (
+                                                        <Box sx={{
+                                                            p: 1.5,
+                                                            display: 'grid',
+                                                            gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' },
+                                                            gap: 1.5,
+                                                            width: '100%',
+                                                            minWidth: 0,
+                                                            boxSizing: 'border-box'
                                                         }}>
-                                                            Stay: {formatDateDDMMYYYY(person.arrivalDate)} → {hasDep ? formatDateDDMMYYYY(person.departureDate) : 'Departure Missing (Disabled)'}
-                                                        </Typography>
-                                                    )}
+                                                            {group.people.map((person) => {
+                                                                const isSelected = selectedPerson?.personRef === person.personRef;
+                                                                const isChecked = selectedPeopleRefs.includes(person.personRef);
+                                                                const issuedCount = Object.keys(person.tokensToday || {}).length;
+                                                                const hasDep = person.hasDepartureDate !== false && Boolean(person.departureDate && person.departureDate.trim());
+                                                                const totalTokensCount = person.tokensByDate
+                                                                    ? Object.values(person.tokensByDate).reduce((acc, meals) => acc + Object.keys(meals).length, 0)
+                                                                    : issuedCount;
 
-                                                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 1, pl: 3.5 }}>
-                                                        <Typography sx={{ fontSize: '12px', color: '#64748b' }}>
-                                                            {person.identifier}
-                                                            {person.block ? ` • ${person.block} (${person.room})` : ''}
-                                                        </Typography>
-                                                        <Chip
-                                                            size="small"
-                                                            label={!hasDep ? "Disabled" : (person.tokensByDate ? `${Object.values(person.tokensByDate).reduce((acc, meals) => acc + Object.keys(meals).length, 0)} Total Tokens` : `${issuedCount}/4 Today`)}
-                                                            color={!hasDep ? "default" : "primary"}
-                                                            variant={!hasDep ? "filled" : "outlined"}
-                                                            sx={{
-                                                                fontSize: '10px',
-                                                                height: 20,
-                                                                fontWeight: 700,
-                                                                bgcolor: !hasDep ? '#f1f5f9' : undefined,
-                                                                color: !hasDep ? '#94a3b8' : undefined
-                                                            }}
-                                                        />
-                                                    </Box>
-                                                </Box>
+                                                                return (
+                                                                    <Box
+                                                                        key={`${person.personType}-${person.personRef}`}
+                                                                        onClick={() => {
+                                                                            setSelectedPerson(person);
+                                                                            setSelectedDateFilter('ALL');
+                                                                            setSelectedCardDate(null);
+                                                                        }}
+                                                                        sx={{
+                                                                            p: 1.5,
+                                                                            borderRadius: 2,
+                                                                            cursor: 'pointer',
+                                                                            border: isSelected
+                                                                                ? '2px solid #0b5299'
+                                                                                : !hasDep
+                                                                                    ? '1px dashed #f97316'
+                                                                                    : isChecked
+                                                                                        ? '2px solid #3b82f6'
+                                                                                        : '1px solid #e2e8f0',
+                                                                            bgcolor: isSelected
+                                                                                ? '#f0f7ff'
+                                                                                : !hasDep
+                                                                                    ? '#fffaf0'
+                                                                                    : isChecked
+                                                                                        ? '#f8fafc'
+                                                                                        : '#ffffff',
+                                                                            opacity: !hasDep && !isSelected ? 0.78 : 1,
+                                                                            boxShadow: isChecked || isSelected ? '0 2px 8px rgba(11, 82, 153, 0.08)' : 'none',
+                                                                            transition: 'all 0.2s',
+                                                                            '&:hover': {
+                                                                                bgcolor: isSelected ? '#f0f7ff' : !hasDep ? '#fff7ed' : '#f8fafc',
+                                                                                borderColor: !hasDep ? '#ea580c' : '#0b5299'
+                                                                            }
+                                                                        }}
+                                                                    >
+                                                                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 0.75 }}>
+                                                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                                                                                <Tooltip title={!hasDep ? "Departure date missing. Add departure details below to enable food tokens." : ""}>
+                                                                                    <span>
+                                                                                        <Checkbox
+                                                                                            size="small"
+                                                                                            checked={isChecked}
+                                                                                            disabled={!hasDep}
+                                                                                            onClick={(e) => {
+                                                                                                e.stopPropagation();
+                                                                                                handleTogglePersonSelect(person.personRef);
+                                                                                            }}
+                                                                                            sx={{
+                                                                                                p: 0,
+                                                                                                color: !hasDep ? '#cbd5e1' : '#94a3b8',
+                                                                                                '&.Mui-checked': { color: '#0b5299' }
+                                                                                            }}
+                                                                                        />
+                                                                                    </span>
+                                                                                </Tooltip>
+                                                                                <Typography sx={{ fontWeight: 700, fontSize: '14.5px', color: !hasDep ? '#64748b' : '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                                                    {person.name}
+                                                                                </Typography>
+                                                                            </Box>
+                                                                            <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center', flexShrink: 0 }}>
+                                                                                {!hasDep && (
+                                                                                    <Chip
+                                                                                        size="small"
+                                                                                        label="No Dep"
+                                                                                        sx={{
+                                                                                            fontSize: '10px',
+                                                                                            fontWeight: 700,
+                                                                                            height: 20,
+                                                                                            bgcolor: '#ffedd5',
+                                                                                            color: '#c2410c',
+                                                                                            border: '1px solid #fed7aa'
+                                                                                        }}
+                                                                                    />
+                                                                                )}
+                                                                                <Chip
+                                                                                    size="small"
+                                                                                    label={person.roleLabel}
+                                                                                    sx={{
+                                                                                        height: 20,
+                                                                                        fontSize: '10.5px',
+                                                                                        fontWeight: 600,
+                                                                                        bgcolor: person.personType === 'MANAGER' ? '#f3e8ff' : person.personType === 'COACH' ? '#dcfce7' : '#e0f2fe',
+                                                                                        color: person.personType === 'MANAGER' ? '#7e22ce' : person.personType === 'COACH' ? '#15803d' : '#0369a1'
+                                                                                    }}
+                                                                                />
+                                                                            </Box>
+                                                                        </Box>
+
+                                                                        {person.arrivalDate && (
+                                                                            <Typography sx={{
+                                                                                fontSize: '12px',
+                                                                                color: !hasDep ? '#c2410c' : '#0b5299',
+                                                                                fontWeight: 600,
+                                                                                mt: 0.75,
+                                                                                pl: 3.5
+                                                                            }}>
+                                                                                Stay: {formatDateDDMMYYYY(person.arrivalDate)} → {hasDep ? formatDateDDMMYYYY(person.departureDate) : 'Departure Missing'}
+                                                                            </Typography>
+                                                                        )}
+
+                                                                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 1, pl: 3.5, gap: 0.75, flexWrap: 'wrap' }}>
+                                                                            <Typography sx={{ fontSize: '12px', color: '#64748b' }}>
+                                                                                {person.identifier || 'No Mobile'}
+                                                                                {person.block ? ` • ${person.block} (${person.room})` : ''}
+                                                                            </Typography>
+                                                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                                                                                {person.mealTotalAmount > 0 && (
+                                                                                    <Chip
+                                                                                        size="small"
+                                                                                        label={`₹${Number(person.mealTotalAmount).toLocaleString('en-IN')}${person.mealPaymentMode ? ` (${person.mealPaymentMode})` : ''}`}
+                                                                                        sx={{
+                                                                                            fontSize: '10px',
+                                                                                            height: 20,
+                                                                                            fontWeight: 700,
+                                                                                            bgcolor: person.mealPaymentStatus === 'Paid' ? '#dcfce7' : '#fef3c7',
+                                                                                            color: person.mealPaymentStatus === 'Paid' ? '#15803d' : '#b45309'
+                                                                                        }}
+                                                                                    />
+                                                                                )}
+                                                                                <Chip
+                                                                                    size="small"
+                                                                                    label={!hasDep ? 'Disabled' : `${totalTokensCount} Tokens`}
+                                                                                    color={!hasDep ? 'default' : 'primary'}
+                                                                                    variant={!hasDep ? 'filled' : 'outlined'}
+                                                                                    sx={{
+                                                                                        fontSize: '10px',
+                                                                                        height: 20,
+                                                                                        fontWeight: 700,
+                                                                                        bgcolor: !hasDep ? '#f1f5f9' : undefined,
+                                                                                        color: !hasDep ? '#94a3b8' : undefined
+                                                                                    }}
+                                                                                />
+                                                                            </Box>
+                                                                        </Box>
+                                                                    </Box>
+                                                                );
+                                                            })}
+                                                        </Box>
+                                                    )}
+                                                </Paper>
                                             );
                                         })}
                                     </Box>
@@ -1575,7 +2117,10 @@ const FoodTokens = () => {
                                                 )}
                                             </Box>
                                             <Typography sx={{ color: '#475569', fontSize: '14px', mt: 0.5 }}>
-                                                {selectedPerson.teamOrSport} • Mobile: {selectedPerson.identifier}
+                                                {selectedPerson.teamOrSport} • Mobile: {selectedPerson.identifier || 'N/A'}
+                                                {selectedPerson.mealTotalAmount > 0 && (
+                                                    <> • Meal Total: <strong>₹{Number(selectedPerson.mealTotalAmount).toLocaleString('en-IN')}</strong>{selectedPerson.mealPaymentMode ? ` (${selectedPerson.mealPaymentMode}${selectedPerson.mealPaymentStatus ? ` - ${selectedPerson.mealPaymentStatus}` : ''})` : ''}</>
+                                                )}
                                             </Typography>
                                             {(selectedPerson.arrivalDate || selectedPerson.departureDate) && (
                                                 <Typography sx={{ color: (selectedPerson.hasDepartureDate === false || !selectedPerson.departureDate) ? '#c2410c' : '#0b5299', fontSize: '13px', fontWeight: 700, mt: 0.5 }}>
@@ -1636,12 +2181,14 @@ const FoodTokens = () => {
                                                 <Box sx={{
                                                     display: 'grid',
                                                     gridTemplateColumns: {
-                                                        xs: '1fr',
-                                                        sm: 'repeat(2, 1fr)',
-                                                        lg: 'repeat(3, 1fr)'
+                                                        xs: 'minmax(0, 1fr)',
+                                                        sm: 'repeat(2, minmax(0, 1fr))',
+                                                        lg: 'repeat(3, minmax(0, 1fr))'
                                                     },
                                                     gap: 2.5,
-                                                    width: '100%'
+                                                    width: '100%',
+                                                    minWidth: 0,
+                                                    boxSizing: 'border-box'
                                                 }}>
                                                     {stayDates.map((date, dayIndex) => {
                                                         const dateIndex = stayDates.indexOf(date);
@@ -1764,6 +2311,7 @@ const FoodTokens = () => {
                                                                         const IconComp = cfg.icon;
                                                                         const existingToken = dayTokens[meal];
                                                                         const isIssued = Boolean(existingToken);
+                                                                        const isOptedInMeal = isMealOptedForPerson(selectedPerson, date, meal);
                                                                         const itemKey = `${date}_${meal}`;
                                                                         const isLoadingThis = issuingKey === itemKey;
 
@@ -1775,7 +2323,8 @@ const FoodTokens = () => {
                                                                                     alignItems: 'center',
                                                                                     justifyContent: 'space-between',
                                                                                     py: 0.8,
-                                                                                    px: 0.5
+                                                                                    px: 0.5,
+                                                                                    opacity: !isOptedInMeal && !isIssued ? 0.55 : 1
                                                                                 }}
                                                                             >
                                                                                 {/* Left: Round Icon & Meal Info */}
@@ -1798,12 +2347,12 @@ const FoodTokens = () => {
                                                                                         </Typography>
                                                                                         <Typography sx={{
                                                                                             fontSize: '12px',
-                                                                                            color: isIssued ? '#16a34a' : '#94a3b8',
+                                                                                            color: isIssued ? '#16a34a' : !isOptedInMeal ? '#94a3b8' : '#64748b',
                                                                                             fontWeight: isIssued ? 600 : 400,
                                                                                             mt: 0.25,
                                                                                             lineHeight: 1.2
                                                                                         }}>
-                                                                                            {isIssued ? `Issued • ${existingToken.code}` : 'Not issued'}
+                                                                                            {isIssued ? `Issued • ${existingToken.code}` : !isOptedInMeal ? 'Not opted' : 'Not issued'}
                                                                                         </Typography>
                                                                                     </Box>
                                                                                 </Box>
@@ -1837,6 +2386,17 @@ const FoodTokens = () => {
                                                                                         >
                                                                                             Reprint
                                                                                         </Button>
+                                                                                    ) : !isOptedInMeal ? (
+                                                                                        <Chip
+                                                                                            size="small"
+                                                                                            label="Not Opted"
+                                                                                            sx={{
+                                                                                                fontSize: '11px',
+                                                                                                fontWeight: 600,
+                                                                                                bgcolor: '#f1f5f9',
+                                                                                                color: '#64748b'
+                                                                                            }}
+                                                                                        />
                                                                                     ) : (
                                                                                         <Button
                                                                                             variant="contained"
@@ -2399,7 +2959,7 @@ const FoodTokens = () => {
                                     : 'No issued food tokens found for the selected criteria.'}
                             </Box>
                         ) : (
-                            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' }, gap: 2 }}>
+                            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' }, gap: 2, width: '100%', minWidth: 0 }}>
                                 {list.map((token) => (
                                     <Card
                                         key={token._id}
@@ -2412,6 +2972,10 @@ const FoodTokens = () => {
                                             transition: 'all 0.2s ease',
                                             display: 'flex',
                                             flexDirection: 'column',
+                                            width: '100%',
+                                            minWidth: 0,
+                                            p: '0 !important',
+                                            boxSizing: 'border-box',
                                             '&:hover': {
                                                 boxShadow: isRedeemed ? '0 6px 16px rgba(22,163,74,0.12)' : '0 6px 16px rgba(11,82,153,0.1)',
                                                 borderColor: isRedeemed ? '#86efac' : '#93c5fd'
@@ -2510,7 +3074,7 @@ const FoodTokens = () => {
                     <Box>
                         {/* 1. Stats Summary Cards */}
                         {stats && (
-                            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' }, gap: 2, mb: 3, width: '100%' }}>
+                            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 2, mb: 3, width: '100%', minWidth: 0, boxSizing: 'border-box' }}>
                                 {/* Total Active Tokens Created */}
                                 <Card
                                     sx={{
@@ -2519,7 +3083,11 @@ const FoodTokens = () => {
                                         borderRadius: '16px',
                                         background: 'linear-gradient(145deg, #ffffff 0%, #f8fafc 100%)',
                                         border: '1px solid #e2e8f0',
-                                        boxShadow: '0 2px 12px rgba(15, 23, 42, 0.04)'
+                                        boxShadow: '0 2px 12px rgba(15, 23, 42, 0.04)',
+                                        width: '100%',
+                                        minWidth: 0,
+                                        p: '0 !important',
+                                        boxSizing: 'border-box'
                                     }}
                                 >
                                     <Chip
@@ -2575,7 +3143,11 @@ const FoodTokens = () => {
                                         borderRadius: '16px',
                                         background: 'linear-gradient(145deg, #ffffff 0%, #f0fdf4 100%)',
                                         border: '1px solid #bbf7d0',
-                                        boxShadow: '0 2px 12px rgba(22, 163, 74, 0.05)'
+                                        boxShadow: '0 2px 12px rgba(22, 163, 74, 0.05)',
+                                        width: '100%',
+                                        minWidth: 0,
+                                        p: '0 !important',
+                                        boxSizing: 'border-box'
                                     }}
                                 >
                                     <Chip
@@ -2627,7 +3199,7 @@ const FoodTokens = () => {
 
                         {/* Breakdown by Meal Type (Dashboard Style) */}
                         {stats?.byMeal && (
-                            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' }, gap: 2, mb: 3, width: '100%' }}>
+                            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' }, gap: 2, mb: 3, width: '100%', minWidth: 0, boxSizing: 'border-box' }}>
                                 {[
                                     {
                                         mealKey: 'Breakfast',
@@ -2695,6 +3267,10 @@ const FoodTokens = () => {
                                             boxShadow: '0 2px 12px rgba(15, 23, 42, 0.04)',
                                             transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
                                             height: '100%',
+                                            width: '100%',
+                                            minWidth: 0,
+                                            p: '0 !important',
+                                            boxSizing: 'border-box',
                                             '&:hover': {
                                                 transform: 'translateY(-3px)',
                                                 boxShadow: '0 10px 24px rgba(15, 23, 42, 0.08)',
@@ -2732,7 +3308,7 @@ const FoodTokens = () => {
                                             {stat.bgIcon}
                                         </Box>
 
-                                        <CardContent sx={{ py: 2, pr: 2, pl: 1.25, '&:last-child': { pb: 2 } }}>
+                                        <CardContent sx={{ p: { xs: 2, lg: 1.75, xl: 2.25 }, '&:last-child': { pb: { xs: 2, lg: 1.75, xl: 2.25 } }, boxSizing: 'border-box' }}>
                                             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2.5, mb: 1.5 }}>
                                                 <Box sx={{
                                                     width: 52,
@@ -3251,6 +3827,15 @@ const FoodTokens = () => {
                         />
 
                         <Stack direction="row" spacing={1} alignItems="center">
+                            <Button
+                                size="small"
+                                variant="outlined"
+                                onClick={handleSetTeamOptedOnly}
+                                disabled={issuingTeamBulk}
+                                sx={{ fontSize: '12px', textTransform: 'none', borderColor: '#bfdbfe', color: '#0b5299', py: 0.25 }}
+                            >
+                                Opted Meals Only
+                            </Button>
                             <Chip
                                 size="small"
                                 label={`${selectedTeamCount} / ${allTeamKeys.length} Coupons Selected`}
@@ -3360,6 +3945,7 @@ const FoodTokens = () => {
                                             const IconComponent = cfg.icon || RestaurantIcon;
                                             const key = `${date}_${meal}`;
                                             const isChecked = !!selectedTeamMeals[key];
+                                            const isOpted = isMealOptedForPerson(selectedPerson, date, meal);
 
                                             return (
                                                 <Box
@@ -3376,6 +3962,7 @@ const FoodTokens = () => {
                                                         justifyContent: 'space-between',
                                                         transition: 'all 0.15s ease',
                                                         userSelect: 'none',
+                                                        opacity: !isOpted && !isChecked ? 0.75 : 1,
                                                         '&:hover': {
                                                             borderColor: '#0b5299',
                                                             bgcolor: '#f8fafc'
@@ -3392,7 +3979,8 @@ const FoodTokens = () => {
                                                                 color: cfg.iconColor || '#475569',
                                                                 display: 'flex',
                                                                 alignItems: 'center',
-                                                                justifyContent: 'center'
+                                                                justifyContent: 'center',
+                                                                opacity: !isOpted && !isChecked ? 0.6 : 1
                                                             }}
                                                         >
                                                             <IconComponent sx={{ fontSize: 18 }} />
@@ -3401,9 +3989,24 @@ const FoodTokens = () => {
                                                             <Typography sx={{ fontSize: '13px', fontWeight: 600, color: '#1e293b' }}>
                                                                 {meal}
                                                             </Typography>
-                                                            <Typography sx={{ fontSize: '11px', color: '#64748b' }}>
-                                                                Coupon
-                                                            </Typography>
+                                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25 }}>
+                                                                <Typography sx={{ fontSize: '11px', color: isOpted ? '#64748b' : '#94a3b8' }}>
+                                                                    Coupon
+                                                                </Typography>
+                                                                {!isOpted && (
+                                                                    <Chip
+                                                                        size="small"
+                                                                        label="Not Opted"
+                                                                        sx={{
+                                                                            height: 16,
+                                                                            fontSize: '9.5px',
+                                                                            fontWeight: 600,
+                                                                            bgcolor: '#f1f5f9',
+                                                                            color: '#64748b'
+                                                                        }}
+                                                                    />
+                                                                )}
+                                                            </Box>
                                                         </Box>
                                                     </Box>
 
@@ -3459,21 +4062,37 @@ const FoodTokens = () => {
                         </Button>
                         <Button
                             variant="contained"
-                            onClick={handleConfirmTeamIssue}
-                            disabled={issuingTeamBulk || selectedTeamCount === 0}
-                            startIcon={issuingTeamBulk ? <CircularProgress size={16} color="inherit" /> : <PrintIcon />}
+                            onClick={handleTeamActionButtonClick}
+                            disabled={issuingTeamBulk || submittingPayment || onlinePaying || selectedTeamCount === 0}
+                            startIcon={
+                                issuingTeamBulk || submittingPayment || onlinePaying ? (
+                                    <CircularProgress size={16} color="inherit" />
+                                ) : teamPendingPaymentInfo.hasPending ? (
+                                    <PaymentsIcon />
+                                ) : (
+                                    <PrintIcon />
+                                )
+                            }
                             sx={{
-                                bgcolor: '#0b5299',
-                                '&:hover': { bgcolor: '#083d73' },
+                                bgcolor: teamPendingPaymentInfo.hasPending ? '#15803d' : '#0b5299',
+                                '&:hover': { bgcolor: teamPendingPaymentInfo.hasPending ? '#166534' : '#083d73' },
                                 textTransform: 'none',
                                 fontWeight: 600,
                                 px: 2.5,
                                 py: 1,
                                 borderRadius: 1.5,
-                                boxShadow: '0 2px 8px rgba(11, 82, 153, 0.25)'
+                                boxShadow: teamPendingPaymentInfo.hasPending
+                                    ? '0 2px 8px rgba(21, 128, 61, 0.25)'
+                                    : '0 2px 8px rgba(11, 82, 153, 0.25)'
                             }}
                         >
-                            {issuingTeamBulk ? 'Issuing & Printing...' : 'Issue & Print'}
+                            {issuingTeamBulk
+                                ? 'Issuing & Printing...'
+                                : teamPendingPaymentInfo.hasPending
+                                    ? (teamPendingPaymentInfo.totalAmount > 0
+                                        ? `Pay ₹${teamPendingPaymentInfo.totalAmount.toLocaleString('en-IN')}`
+                                        : 'Pay')
+                                    : 'Issue & Print'}
                         </Button>
                     </Stack>
                 </DialogActions>
@@ -3615,6 +4234,15 @@ const FoodTokens = () => {
                             <Button
                                 size="small"
                                 variant="outlined"
+                                onClick={handleSetBulkOptedOnly}
+                                disabled={issuingMultiBulk}
+                                sx={{ fontSize: '12px', textTransform: 'none', borderColor: '#bfdbfe', color: '#0b5299', py: 0.25 }}
+                            >
+                                Opted Meals Only
+                            </Button>
+                            <Button
+                                size="small"
+                                variant="outlined"
                                 onClick={() => handleSetBulkAllDays(allBulkKeys)}
                                 disabled={issuingMultiBulk}
                                 sx={{ fontSize: '12px', textTransform: 'none', borderColor: '#bfdbfe', color: '#0b5299', py: 0.25 }}
@@ -3739,6 +4367,7 @@ const FoodTokens = () => {
                                             const IconComponent = cfg.icon || RestaurantIcon;
                                             const key = `${date}_${meal}`;
                                             const isChecked = !!bulkDialogMeals[key];
+                                            const isOpted = bulkDialogPeople.some(p => isMealOptedForPerson(p, date, meal));
 
                                             return (
                                                 <Box
@@ -3755,6 +4384,7 @@ const FoodTokens = () => {
                                                         justifyContent: 'space-between',
                                                         transition: 'all 0.15s ease',
                                                         userSelect: 'none',
+                                                        opacity: !isOpted && !isChecked ? 0.75 : 1,
                                                         '&:hover': {
                                                             borderColor: '#0b5299',
                                                             bgcolor: '#f8fafc'
@@ -3771,7 +4401,8 @@ const FoodTokens = () => {
                                                                 color: cfg.iconColor || '#475569',
                                                                 display: 'flex',
                                                                 alignItems: 'center',
-                                                                justifyContent: 'center'
+                                                                justifyContent: 'center',
+                                                                opacity: !isOpted && !isChecked ? 0.6 : 1
                                                             }}
                                                         >
                                                             <IconComponent sx={{ fontSize: 18 }} />
@@ -3780,9 +4411,24 @@ const FoodTokens = () => {
                                                             <Typography sx={{ fontSize: '13px', fontWeight: 600, color: '#1e293b' }}>
                                                                 {meal}
                                                             </Typography>
-                                                            <Typography sx={{ fontSize: '11px', color: '#64748b' }}>
-                                                                Coupon
-                                                            </Typography>
+                                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25 }}>
+                                                                <Typography sx={{ fontSize: '11px', color: isOpted ? '#64748b' : '#94a3b8' }}>
+                                                                    Coupon
+                                                                </Typography>
+                                                                {!isOpted && (
+                                                                    <Chip
+                                                                        size="small"
+                                                                        label="Not Opted"
+                                                                        sx={{
+                                                                            height: 16,
+                                                                            fontSize: '9.5px',
+                                                                            fontWeight: 600,
+                                                                            bgcolor: '#f1f5f9',
+                                                                            color: '#64748b'
+                                                                        }}
+                                                                    />
+                                                                )}
+                                                            </Box>
                                                         </Box>
                                                     </Box>
 
@@ -3838,24 +4484,249 @@ const FoodTokens = () => {
                         </Button>
                         <Button
                             variant="contained"
-                            onClick={handleConfirmMultiBulkIssue}
-                            disabled={issuingMultiBulk || selectedBulkCount === 0}
-                            startIcon={issuingMultiBulk ? <CircularProgress size={16} color="inherit" /> : <PrintIcon />}
+                            onClick={handleBulkActionButtonClick}
+                            disabled={issuingMultiBulk || submittingPayment || onlinePaying || selectedBulkCount === 0}
+                            startIcon={
+                                issuingMultiBulk || submittingPayment || onlinePaying ? (
+                                    <CircularProgress size={16} color="inherit" />
+                                ) : bulkPendingPaymentInfo.hasPending ? (
+                                    <PaymentsIcon />
+                                ) : (
+                                    <PrintIcon />
+                                )
+                            }
                             sx={{
-                                bgcolor: '#0b5299',
-                                '&:hover': { bgcolor: '#083d73' },
+                                bgcolor: bulkPendingPaymentInfo.hasPending ? '#15803d' : '#0b5299',
+                                '&:hover': { bgcolor: bulkPendingPaymentInfo.hasPending ? '#166534' : '#083d73' },
                                 textTransform: 'none',
                                 fontWeight: 600,
                                 px: 2.5,
                                 py: 1,
                                 borderRadius: 1.5,
-                                boxShadow: '0 2px 8px rgba(11, 82, 153, 0.25)'
+                                boxShadow: bulkPendingPaymentInfo.hasPending
+                                    ? '0 2px 8px rgba(21, 128, 61, 0.25)'
+                                    : '0 2px 8px rgba(11, 82, 153, 0.25)'
                             }}
                         >
-                            {issuingMultiBulk ? 'Issuing & Printing...' : 'Issue & Print'}
+                            {issuingMultiBulk
+                                ? 'Issuing & Printing...'
+                                : bulkPendingPaymentInfo.hasPending
+                                    ? (bulkPendingPaymentInfo.totalAmount > 0
+                                        ? `Pay ₹${bulkPendingPaymentInfo.totalAmount.toLocaleString('en-IN')}`
+                                        : 'Pay')
+                                    : 'Issue & Print'}
                         </Button>
                     </Stack>
                 </DialogActions>
+            </Dialog>
+
+            {/* Payment Mode Selection & Confirmation Modal (Matches Registration Page) */}
+            <Dialog
+                open={paymentModal.open}
+                onClose={() => !submittingPayment && !onlinePaying && setPaymentModal(prev => ({ ...prev, open: false }))}
+                maxWidth="xs"
+                fullWidth
+                PaperProps={{
+                    sx: {
+                        borderRadius: 3,
+                        p: 1.5,
+                        textAlign: 'center',
+                        boxShadow: '0 20px 40px rgba(0,0,0,0.18)'
+                    }
+                }}
+            >
+                <DialogContent sx={{ pt: 2, pb: 2.5 }}>
+                    {/* Round Icon Header */}
+                    <Box sx={{
+                        width: 56,
+                        height: 56,
+                        borderRadius: '50%',
+                        bgcolor: paymentModal.step === 'offline' ? '#f0fdf4' : '#eff6ff',
+                        color: paymentModal.step === 'offline' ? '#15803d' : '#0b5299',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        mx: 'auto',
+                        mb: 1.5
+                    }}>
+                        {paymentModal.step === 'offline' ? (
+                            <StorefrontIcon sx={{ fontSize: 30 }} />
+                        ) : paymentModal.step === 'online' ? (
+                            <CreditCardIcon sx={{ fontSize: 30 }} />
+                        ) : (
+                            <PaymentsIcon sx={{ fontSize: 30 }} />
+                        )}
+                    </Box>
+
+                    {/* Step 1: Select Payment Mode */}
+                    {paymentModal.step === 'select' && (
+                        <>
+                            <Typography variant="h6" fontWeight={700} sx={{ color: '#0f172a', mb: 0.5 }}>
+                                Select Payment Mode
+                            </Typography>
+                            <Typography variant="body2" sx={{ color: '#64748b', mb: 2 }}>
+                                Total Meal Amount{paymentModal.optedPlayersCount > 1 ? ` (${paymentModal.optedPlayersCount} Players)` : ''}:{' '}
+                                <Box component="span" sx={{ fontWeight: 800, color: '#0b5299' }}>
+                                    ₹{Number(paymentModal.totalAmount || 0).toLocaleString('en-IN')}
+                                </Box>
+                            </Typography>
+
+                            <Box sx={{ display: 'flex', gap: 1.5, justifyContent: 'center', mt: 1 }}>
+                                <Button
+                                    variant="contained"
+                                    startIcon={<StorefrontIcon />}
+                                    onClick={() => setPaymentModal(prev => ({ ...prev, step: 'offline' }))}
+                                    sx={{
+                                        flex: 1,
+                                        py: 1.2,
+                                        borderRadius: 2.5,
+                                        textTransform: 'none',
+                                        fontWeight: 700,
+                                        bgcolor: '#0b5299',
+                                        '&:hover': { bgcolor: '#083d73' }
+                                    }}
+                                >
+                                    Offline
+                                </Button>
+                                <Button
+                                    variant="outlined"
+                                    startIcon={<CreditCardIcon />}
+                                    onClick={() => setPaymentModal(prev => ({ ...prev, step: 'online' }))}
+                                    sx={{
+                                        flex: 1,
+                                        py: 1.2,
+                                        borderRadius: 2.5,
+                                        textTransform: 'none',
+                                        fontWeight: 700,
+                                        color: '#0b5299',
+                                        borderColor: '#0b5299',
+                                        '&:hover': { borderColor: '#083d73', bgcolor: '#eff6ff' }
+                                    }}
+                                >
+                                    Online
+                                </Button>
+                            </Box>
+                        </>
+                    )}
+
+                    {/* Step 2a: Offline Payment Confirmation */}
+                    {paymentModal.step === 'offline' && (
+                        <>
+                            <Typography variant="h6" fontWeight={700} sx={{ color: '#0f172a', mb: 1.5 }}>
+                                Offline Payment
+                            </Typography>
+                            <Box sx={{
+                                bgcolor: '#eff6ff',
+                                border: '1px solid #bfdbfe',
+                                borderRadius: 2.5,
+                                p: 2,
+                                mb: 2.5,
+                                textAlign: 'center'
+                            }}>
+                                <Typography variant="body2" sx={{ color: '#1e3a8a', fontWeight: 600, lineHeight: 1.6 }}>
+                                    Collect ₹{Number(paymentModal.totalAmount || 0).toLocaleString('en-IN')} cash at the desk and proceed to issue food tokens.
+                                </Typography>
+                            </Box>
+
+                            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
+                                <Button
+                                    variant="contained"
+                                    fullWidth
+                                    disabled={submittingPayment}
+                                    onClick={handleConfirmOfflineAndIssue}
+                                    sx={{
+                                        py: 1.2,
+                                        borderRadius: 2.5,
+                                        textTransform: 'none',
+                                        fontWeight: 700,
+                                        fontSize: '15px',
+                                        bgcolor: '#15803d',
+                                        '&:hover': { bgcolor: '#166534' },
+                                        boxShadow: '0 4px 14px rgba(21,128,61,0.28)'
+                                    }}
+                                >
+                                    {submittingPayment ? 'Confirming & Issuing...' : 'Confirm & Issue Tokens'}
+                                </Button>
+                                <Button
+                                    size="small"
+                                    startIcon={<ArrowBackIcon fontSize="small" />}
+                                    disabled={submittingPayment}
+                                    onClick={() => setPaymentModal(prev => ({ ...prev, step: 'select' }))}
+                                    sx={{ textTransform: 'none', color: '#64748b', fontWeight: 600, mt: 0.5 }}
+                                >
+                                    Back
+                                </Button>
+                            </Box>
+                        </>
+                    )}
+
+                    {/* Step 2b: Online Razorpay Payment */}
+                    {paymentModal.step === 'online' && (() => {
+                        const payableNow = getEffectivePayableAmount(paymentModal.totalAmount);
+                        const isBusy = onlinePaying || submittingPayment;
+                        return (
+                            <>
+                                <Typography variant="h6" fontWeight={700} sx={{ color: '#0f172a', mb: 1.5 }}>
+                                    Online Payment
+                                </Typography>
+                                <Box sx={{
+                                    bgcolor: '#eff6ff',
+                                    border: '1px solid #bfdbfe',
+                                    borderRadius: 2.5,
+                                    p: 2,
+                                    mb: 2.5,
+                                    textAlign: 'center'
+                                }}>
+                                    <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, display: 'block', mb: 0.5 }}>
+                                        Payable Amount{paymentModal.optedPlayersCount > 1 ? ` (${paymentModal.optedPlayersCount} Players)` : ''}
+                                    </Typography>
+                                    <Typography variant="h4" sx={{ fontWeight: 800, color: '#0b5299', mb: 0.75 }}>
+                                        ₹{payableNow.toLocaleString('en-IN')}
+                                    </Typography>
+                                    {IS_PAYMENT_TESTING && paymentModal.totalAmount > 0 ? (
+                                        <Typography variant="caption" sx={{ color: '#b45309', fontWeight: 700, display: 'block', bgcolor: '#fef3c7', px: 1.25, py: 0.5, borderRadius: 1.5 }}>
+                                            Testing Mode Active: Only ₹1 will be charged (Actual Total: ₹{paymentModal.totalAmount.toLocaleString('en-IN')})
+                                        </Typography>
+                                    ) : (
+                                        <Typography variant="caption" sx={{ color: '#1e3a8a', fontWeight: 500, display: 'block' }}>
+                                            Complete secure Razorpay payment to confirm payment and issue food tokens.
+                                        </Typography>
+                                    )}
+                                </Box>
+
+                                <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
+                                    <Button
+                                        variant="contained"
+                                        fullWidth
+                                        disabled={isBusy}
+                                        onClick={handleOnlinePayAndIssue}
+                                        sx={{
+                                            py: 1.2,
+                                            borderRadius: 2.5,
+                                            textTransform: 'none',
+                                            fontWeight: 700,
+                                            fontSize: '15px',
+                                            bgcolor: '#0b5299',
+                                            '&:hover': { bgcolor: '#083d73' },
+                                            boxShadow: '0 4px 14px rgba(11,82,153,0.28)'
+                                        }}
+                                    >
+                                        {isBusy ? 'Processing Payment...' : `Pay ₹${payableNow.toLocaleString('en-IN')}`}
+                                    </Button>
+                                    <Button
+                                        size="small"
+                                        startIcon={<ArrowBackIcon fontSize="small" />}
+                                        disabled={isBusy}
+                                        onClick={() => setPaymentModal(prev => ({ ...prev, step: 'select' }))}
+                                        sx={{ textTransform: 'none', color: '#64748b', fontWeight: 600, mt: 0.5 }}
+                                    >
+                                        Back
+                                    </Button>
+                                </Box>
+                            </>
+                        );
+                    })()}
+                </DialogContent>
             </Dialog>
         </Box>
     );

@@ -1,16 +1,25 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
 import {
-    Box, TextField, MenuItem, FormControl, FormLabel, RadioGroup,
+    Box, TextField, MenuItem, FormControl, FormLabel, FormHelperText, RadioGroup,
     FormControlLabel, Radio, Button, Typography, Dialog,
     DialogContent, DialogActions, IconButton, Autocomplete, CircularProgress,
-    Chip
+    Chip, Checkbox, Table, TableBody, TableCell, TableContainer, TableHead,
+    TableRow, Paper
 } from '@mui/material';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import RestaurantIcon from '@mui/icons-material/Restaurant';
+import CloseIcon from '@mui/icons-material/Close';
+import PaymentsIcon from '@mui/icons-material/Payments';
+import StorefrontIcon from '@mui/icons-material/Storefront';
+import CreditCardIcon from '@mui/icons-material/CreditCard';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import Authentication from '../Admin/Authentication';
 import { registrationAPI, universityMasterAPI } from '../../utils/api';
+import { IS_PAYMENT_TESTING, getEffectivePayableAmount, processOnlineMealPayment } from '../../utils/paymentService';
+import { formatDateDDMMYYYY } from '../../utils/dateUtils';
 import { AnimatedCard, AnimatedText } from '../animations';
 
 // Helper to get today's date string YYYY-MM-DD
@@ -32,20 +41,125 @@ const getMaxDobDateString = () => {
     return `${year}-${month}-${day}`;
 };
 
+const toInputDate = (val) => {
+    if (!val) return '';
+    const s = String(val).trim();
+    const m = s.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
+    return m ? `${m[3]}-${m[2]}-${m[1]}` : s;
+};
+
+const buildDateRange = (arrivalDate, departureDate) => {
+    if (!arrivalDate || !departureDate) return [];
+    const parseYmd = (str) => {
+        const parts = String(str).split('-');
+        if (parts.length !== 3) return null;
+        const y = parseInt(parts[0], 10);
+        const m = parseInt(parts[1], 10) - 1;
+        const d = parseInt(parts[2], 10);
+        if (isNaN(y) || isNaN(m) || isNaN(d)) return null;
+        return new Date(y, m, d);
+    };
+    const start = parseYmd(arrivalDate);
+    const end = parseYmd(departureDate);
+    if (!start || !end || start > end) return [];
+
+    const dates = [];
+    const curr = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+    let guard = 0;
+    while (curr <= end && guard < 31) {
+        const y = curr.getFullYear();
+        const m = String(curr.getMonth() + 1).padStart(2, '0');
+        const d = String(curr.getDate()).padStart(2, '0');
+        dates.push(`${y}-${m}-${d}`);
+        curr.setDate(curr.getDate() + 1);
+        guard++;
+    }
+    return dates;
+};
+
+const getResolvedMealPlan = (player, arrivalDate, departureDate) => {
+    const dates = buildDateRange(arrivalDate, departureDate);
+    if (dates.length === 0) return [];
+    const existingByDate = new Map(
+        (Array.isArray(player?.mealPlan) ? player.mealPlan : []).map(item => [item.date, item])
+    );
+    return dates.map(date => {
+        const prev = existingByDate.get(date);
+        return {
+            date,
+            breakfast: prev ? prev.breakfast !== false : true,
+            lunch: prev ? prev.lunch !== false : true,
+            dinner: prev ? prev.dinner !== false : true
+        };
+    });
+};
+
 const createInitialPlayer = () => ({
     playerName: '',
     fideId: '',
+    aiuId: '',
     mobileNo: '',
-    gender: '',
+    gender: 'Male',
     dob: '',
+    foodWilling: '',
+    mealPlan: [],
+    mealTotalAmount: 0,
+    isExisting: false
+});
+
+const buildMappedPlayer = (mp) => {
+    const dobVal = toInputDate(mp.dob);
+    return {
+        ...createInitialPlayer(),
+        playerName: mp.playerName || '',
+        aiuId: mp.aiuId || '',
+        dob: dobVal,
+        isMapped: true,
+        isExisting: false,
+        lockedFields: {
+            playerName: Boolean(mp.playerName && String(mp.playerName).trim()),
+            fideId: false,
+            aiuId: Boolean(mp.aiuId && String(mp.aiuId).trim()),
+            mobileNo: false,
+            dob: Boolean(dobVal),
+            gender: false,
+            foodWilling: false
+        }
+    };
+};
+
+const isLockedField = (player, field) => {
+    if (!player) return false;
+    if (player.lockedFields && Object.prototype.hasOwnProperty.call(player.lockedFields, field)) {
+        return Boolean(player.lockedFields[field]);
+    }
+    return Boolean(player.isExisting);
+};
+
+const hasPlayerManualInput = (p) => {
+    if (!p) return false;
+    if (p.isExisting) return true;
+    if (p.mobileNo?.trim() || p.fideId?.trim()) return true;
+    if (p.foodWilling === 'Yes' || p.foodWilling === 'No') return true;
+    if (p.gender && p.gender !== 'Male') return true;
+    if (!p.isMapped) {
+        return Boolean(p.playerName?.trim() || p.aiuId?.trim() || p.dob?.trim());
+    }
+    return Boolean(
+        (!p.lockedFields?.playerName && p.playerName?.trim()) ||
+        (!p.lockedFields?.aiuId && p.aiuId?.trim()) ||
+        (!p.lockedFields?.dob && p.dob?.trim())
+    );
+};
+
+const createInitialCommonPlayerDetails = () => ({
     transportMode: '',
     transportNumber: '',
     arrivalDate: '',
     arrivalTime: '',
     departureDate: '',
     departureTime: '',
-    accommodation: 'Yes',
-    isExisting: false
+    accommodation: 'Yes'
 });
 
 const createInitialPlayersList = () => Array.from({ length: 4 }, () => createInitialPlayer());
@@ -55,7 +169,7 @@ const createInitialCoach = () => ({
     name: '',
     mobileNo: '',
     mailId: '',
-    gender: '',
+    gender: 'Male',
     foodType: 'Veg',
     accommodation: 'Yes',
     isExisting: false
@@ -64,8 +178,15 @@ const createInitialCoach = () => ({
 const Registration = () => {
     const navigate = useNavigate();
     const [submitting, setSubmitting] = useState(false);
+    const [onlinePaying, setOnlinePaying] = useState(false);
     const [copiedField, setCopiedField] = useState('');
     const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+    const [paymentModal, setPaymentModal] = useState({
+        open: false,
+        step: 'select',
+        totalAmount: 0,
+        optedPlayersCount: 0
+    });
 
     // Date constraints for HTML5 pickers & validation
     const todayStr = useMemo(() => getTodayDateString(), []);
@@ -81,6 +202,7 @@ const Registration = () => {
     const [isSearching, setIsSearching] = useState(false);
     const searchDebounceTimer = useRef(null);
     const searchAbortController = useRef(null);
+    const mealCalcSeqRef = useRef({});
 
     const [successModal, setSuccessModal] = useState({
         open: false,
@@ -91,6 +213,7 @@ const Registration = () => {
         newCoachesAdded: 0,
         accountsCreated: 0,
         isExistingUniversity: false,
+        createdCredentials: [],
         sampleCredentials: {
             name: '',
             mobile: '',
@@ -109,10 +232,12 @@ const Registration = () => {
     const isUniversitySelected = Boolean(selectedUniversity && teamDetails.universityName && teamDetails.universityName.trim());
 
     const [players, setPlayers] = useState(createInitialPlayersList());
+    const [commonPlayerDetails, setCommonPlayerDetails] = useState(createInitialCommonPlayerDetails());
     const [coaches, setCoaches] = useState([createInitialCoach()]);
 
     const [errors, setErrors] = useState({
         team: {},
+        common: {},
         players: [],
         coaches: []
     });
@@ -142,9 +267,11 @@ const Registration = () => {
                 address: ''
             });
             setPlayers(createInitialPlayersList());
+            setCommonPlayerDetails(createInitialCommonPlayerDetails());
             setCoaches([createInitialCoach()]);
             setErrors({
                 team: errorMsg ? { universityName: errorMsg } : {},
+                common: {},
                 players: [],
                 coaches: []
             });
@@ -206,9 +333,11 @@ const Registration = () => {
                 address: ''
             });
             setPlayers(createInitialPlayersList());
+            setCommonPlayerDetails(createInitialCommonPlayerDetails());
             setCoaches([createInitialCoach()]);
             setErrors(prev => ({
                 ...prev,
+                common: {},
                 team: { ...prev.team, universityName: '' }
             }));
             return;
@@ -290,9 +419,15 @@ const Registration = () => {
                     _id: p._id,
                     playerName: p.playerName || '',
                     fideId: p.fideId || '',
+                    aiuId: p.aiuId || '',
                     mobileNo: p.mobileNo || '',
                     gender: p.gender || '',
                     dob: p.dob || '',
+                    foodWilling: p.mobileNo ? (p.foodWilling || '') : '',
+                    mealPlan: Array.isArray(p.mealPlan) ? p.mealPlan : [],
+                    mealTotalAmount: Number(p.mealTotalAmount) || 0,
+                    mealPaymentMode: p.mealPaymentMode || '',
+                    mealPaymentStatus: p.mealPaymentStatus || '',
                     transportMode: p.transportMode || '',
                     transportNumber: p.transportNumber || '',
                     arrivalDate: p.arrivalDate || '',
@@ -300,9 +435,28 @@ const Registration = () => {
                     departureDate: p.departureDate || '',
                     departureTime: p.departureTime || '',
                     accommodation: p.accommodation || 'Yes',
-                    isExisting: true
+                    isExisting: true,
+                    lockedFields: {
+                        playerName: Boolean(p.playerName && String(p.playerName).trim()),
+                        fideId: Boolean(p.fideId && String(p.fideId).trim()),
+                        aiuId: Boolean(p.aiuId && String(p.aiuId).trim()),
+                        mobileNo: Boolean(p.mobileNo && String(p.mobileNo).trim()),
+                        dob: Boolean(p.dob && String(p.dob).trim()),
+                        gender: Boolean(p.mobileNo && p.gender),
+                        foodWilling: Boolean(p.mobileNo && (p.foodWilling === 'Yes' || p.foodWilling === 'No'))
+                    }
                 }))
-                : createInitialPlayersList();
+                : [];
+
+            // Append any remaining un-registered players from Player Mapping (up to 6 total)
+            const mappedList = Array.isArray(uni.mappedPlayers) ? uni.mappedPlayers : [];
+            const availableSlots = Math.max(0, 6 - loadedPlayers.length);
+            const prefilledMapped = mappedList.slice(0, availableSlots).map(buildMappedPlayer);
+
+            let combinedPlayers = [...loadedPlayers, ...prefilledMapped];
+            if (combinedPlayers.length === 0) {
+                combinedPlayers = createInitialPlayersList();
+            }
 
             const loadedCoaches = (uni.coaches && uni.coaches.length > 0)
                 ? uni.coaches.map(c => ({
@@ -318,16 +472,43 @@ const Registration = () => {
                 }))
                 : [createInitialCoach()];
 
-            setPlayers(loadedPlayers);
+            const refPlayer = (uni.players || []).find(p => p.transportMode || p.arrivalDate) || {};
+            setCommonPlayerDetails({
+                transportMode: refPlayer.transportMode || '',
+                transportNumber: refPlayer.transportNumber || '',
+                arrivalDate: refPlayer.arrivalDate || '',
+                arrivalTime: refPlayer.arrivalTime || '',
+                departureDate: refPlayer.departureDate || '',
+                departureTime: refPlayer.departureTime || '',
+                accommodation: refPlayer.accommodation || 'Yes'
+            });
+            setPlayers(combinedPlayers);
             setCoaches(loadedCoaches);
-            setErrors({ team: {}, players: [], coaches: [] });
-            toast.info(`Loaded existing details for ${uni.universityName}. Saved members are locked.`);
+            setErrors({ team: {}, common: {}, players: [], coaches: [] });
+            toast.info(
+                prefilledMapped.length > 0
+                    ? `Loaded existing details + ${prefilledMapped.length} mapped player(s) for ${uni.universityName}. Please fill remaining details.`
+                    : `Loaded existing details for ${uni.universityName}. Saved members are locked.`
+            );
         } else {
             // Master directory university selected for fresh team registration
-            setPlayers(createInitialPlayersList());
+            const mappedList = Array.isArray(uni.mappedPlayers) ? uni.mappedPlayers : [];
+            if (mappedList.length > 0) {
+                const prefilledPlayers = mappedList.slice(0, 6).map(buildMappedPlayer);
+                while (prefilledPlayers.length < 4) {
+                    prefilledPlayers.push(createInitialPlayer());
+                }
+                setPlayers(prefilledPlayers);
+                toast.success(
+                    `Loaded ${Math.min(mappedList.length, 6)} mapped player(s) for ${uni.universityName}. Fill in Mobile No and any missing fields.`
+                );
+            } else {
+                setPlayers(createInitialPlayersList());
+                toast.success(`Verified university selected: ${uni.universityName}`);
+            }
+            setCommonPlayerDetails(createInitialCommonPlayerDetails());
             setCoaches([createInitialCoach()]);
-            setErrors({ team: {}, players: [], coaches: [] });
-            toast.success(`Verified university selected: ${uni.universityName}`);
+            setErrors({ team: {}, common: {}, players: [], coaches: [] });
         }
     };
 
@@ -379,11 +560,130 @@ const Registration = () => {
         }));
     };
 
-    const handlePlayerChange = (index, e) => {
-        // Freeze existing player modifications
-        if (players[index]?.isExisting) return;
-
+    const handleCommonPlayerChange = (e) => {
         const { name, value } = e.target;
+        let finalValue = value;
+        let errorMsg = '';
+
+        if (name === 'arrivalDate') {
+            if (value) {
+                const parts = value.split('-');
+                if (parts[0] && parts[0].length > 4) {
+                    parts[0] = parts[0].slice(0, 4);
+                    finalValue = parts.join('-');
+                }
+                if (finalValue < todayStr) {
+                    errorMsg = 'Arrival date cannot be in the past';
+                }
+            }
+        } else if (name === 'departureDate') {
+            if (value) {
+                const parts = value.split('-');
+                if (parts[0] && parts[0].length > 4) {
+                    parts[0] = parts[0].slice(0, 4);
+                    finalValue = parts.join('-');
+                }
+                const arrival = commonPlayerDetails.arrivalDate;
+                if (finalValue < todayStr) {
+                    errorMsg = 'Departure date cannot be in the past';
+                } else if (arrival && finalValue < arrival) {
+                    errorMsg = 'Departure date cannot be before arrival date';
+                }
+            }
+        }
+
+        setCommonPlayerDetails(prev => {
+            const next = { ...prev, [name]: finalValue };
+            if (name === 'transportMode' && finalValue !== 'Train' && finalValue !== 'Flight') {
+                next.transportNumber = '';
+            }
+            return next;
+        });
+
+        setErrors(prev => {
+            const nextCommon = { ...(prev.common || {}), [name]: errorMsg };
+            if (name === 'transportMode' && finalValue !== 'Train' && finalValue !== 'Flight') {
+                nextCommon.transportNumber = '';
+            }
+            if (name === 'arrivalDate') {
+                const currentDeparture = commonPlayerDetails.departureDate;
+                if (currentDeparture && finalValue && currentDeparture < finalValue) {
+                    nextCommon.departureDate = 'Departure date cannot be before arrival date';
+                } else if (
+                    currentDeparture &&
+                    finalValue &&
+                    currentDeparture >= finalValue &&
+                    nextCommon.departureDate === 'Departure date cannot be before arrival date'
+                ) {
+                    nextCommon.departureDate = '';
+                }
+            }
+            return { ...prev, common: nextCommon };
+        });
+    };
+
+    const syncPlayerMealFromBackend = useCallback(async (index, rawMealPlan, arrivalDate, departureDate) => {
+        if (!arrivalDate || !departureDate || departureDate < arrivalDate) return;
+        const nextSeq = (mealCalcSeqRef.current[index] || 0) + 1;
+        mealCalcSeqRef.current[index] = nextSeq;
+        try {
+            const res = await registrationAPI.calculateMealAmount({
+                mealPlan: rawMealPlan,
+                foodWilling: 'Yes',
+                arrivalDate,
+                departureDate
+            });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (mealCalcSeqRef.current[index] !== nextSeq) return;
+            setPlayers(prev => {
+                const target = prev[index];
+                if (!target || target.foodWilling !== 'Yes') return prev;
+                const next = [...prev];
+                next[index] = {
+                    ...target,
+                    mealPlan: Array.isArray(data.mealPlan) ? data.mealPlan : target.mealPlan,
+                    mealTotalAmount: Number(data.totalAmount) || 0
+                };
+                return next;
+            });
+        } catch (err) {
+            console.error('Meal amount calculation error:', err);
+        }
+    }, []);
+
+    useEffect(() => {
+        const arr = commonPlayerDetails.arrivalDate;
+        const dep = commonPlayerDetails.departureDate;
+        if (!arr || !dep || dep < arr) return;
+        players.forEach((p, idx) => {
+            if (!isLockedField(p, 'foodWilling') && p.foodWilling === 'Yes') {
+                void syncPlayerMealFromBackend(idx, p.mealPlan, arr, dep);
+            }
+        });
+        // Re-calculate from backend only when travel dates change
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [commonPlayerDetails.arrivalDate, commonPlayerDetails.departureDate, syncPlayerMealFromBackend]);
+
+    const handlePlayerMobileFocus = (index) => {
+        if (isLockedField(players[index], 'mobileNo') || isLockedField(players[index], 'foodWilling')) return;
+        setPlayers(prev => {
+            const target = prev[index];
+            if (!target) return prev;
+            if (!target.mobileNo?.trim() || !target.foodWillingTouched) {
+                if (!target.foodWilling) return prev;
+                const next = [...prev];
+                next[index] = { ...target, foodWilling: '', foodWillingTouched: false };
+                return next;
+            }
+            return prev;
+        });
+    };
+
+    const handlePlayerChange = (index, e) => {
+        const { name, value } = e.target;
+        // Freeze locked existing or backend-fetched fields
+        if (isLockedField(players[index], name)) return;
         let finalValue = value;
         let errorMsg = '';
 
@@ -394,6 +694,8 @@ const Registration = () => {
             finalValue = value.replace(/[0-9]/g, '');
         } else if (name === 'fideId') {
             finalValue = value.replace(/[^0-9]/g, '').slice(0, 15);
+        } else if (name === 'aiuId') {
+            finalValue = value.replace(/[^a-zA-Z0-9\-_/]/g, '').slice(0, 30);
         } else if (name === 'mobileNo') {
             let digits = value.replace(/\D/g, '');
             if (digits.length === 12 && digits.startsWith('91')) {
@@ -432,68 +734,66 @@ const Registration = () => {
             } else {
                 errorMsg = '';
             }
-        } else if (name === 'arrivalDate') {
-            if (value) {
-                const parts = value.split('-');
-                if (parts[0] && parts[0].length > 4) {
-                    parts[0] = parts[0].slice(0, 4);
-                    finalValue = parts.join('-');
-                }
-                if (finalValue < todayStr) {
-                    errorMsg = 'Arrival date cannot be in the past';
-                } else {
-                    errorMsg = '';
-                }
-            } else {
-                errorMsg = '';
-            }
-
-            // Cross check with existing departure date if set
-            const currentDeparture = players[index]?.departureDate;
-            if (currentDeparture && finalValue && currentDeparture < finalValue) {
-                setErrors(prev => {
-                    const newPlayers = [...(prev.players || [])];
-                    newPlayers[index] = { ...(newPlayers[index] || {}), departureDate: 'Departure date cannot be before arrival date' };
-                    return { ...prev, players: newPlayers };
-                });
-            } else if (currentDeparture && finalValue && currentDeparture >= finalValue) {
-                setErrors(prev => {
-                    const newPlayers = [...(prev.players || [])];
-                    if (newPlayers[index]?.departureDate === 'Departure date cannot be before arrival date') {
-                        newPlayers[index] = { ...(newPlayers[index] || {}), departureDate: '' };
-                    }
-                    return { ...prev, players: newPlayers };
-                });
-            }
-        } else if (name === 'departureDate') {
-            if (value) {
-                const parts = value.split('-');
-                if (parts[0] && parts[0].length > 4) {
-                    parts[0] = parts[0].slice(0, 4);
-                    finalValue = parts.join('-');
-                }
-                const arrival = players[index]?.arrivalDate;
-                if (finalValue < todayStr) {
-                    errorMsg = 'Departure date cannot be in the past';
-                } else if (arrival && finalValue < arrival) {
-                    errorMsg = 'Departure date cannot be before arrival date';
-                } else {
-                    errorMsg = '';
-                }
-            } else {
-                errorMsg = '';
-            }
         }
 
         const updatedPlayers = [...players];
         updatedPlayers[index][name] = finalValue;
+        let nextMealPlanForSync = null;
+        if (name === 'foodWilling') {
+            updatedPlayers[index].foodWillingTouched = true;
+            if (finalValue === 'Yes') {
+                nextMealPlanForSync = getResolvedMealPlan(
+                    updatedPlayers[index],
+                    commonPlayerDetails.arrivalDate,
+                    commonPlayerDetails.departureDate
+                );
+                updatedPlayers[index].mealPlan = nextMealPlanForSync;
+            } else {
+                updatedPlayers[index].mealPlan = [];
+                updatedPlayers[index].mealTotalAmount = 0;
+            }
+        }
         setPlayers(updatedPlayers);
+
+        if (name === 'foodWilling' && finalValue === 'Yes') {
+            void syncPlayerMealFromBackend(
+                index,
+                nextMealPlanForSync,
+                commonPlayerDetails.arrivalDate,
+                commonPlayerDetails.departureDate
+            );
+        }
 
         setErrors(prev => {
             const newPlayers = [...(prev.players || [])];
             newPlayers[index] = { ...(newPlayers[index] || {}), [name]: errorMsg };
             return { ...prev, players: newPlayers };
         });
+    };
+
+    const handlePlayerMealToggle = (index, dateStr, mealKey) => {
+        if (isLockedField(players[index], 'foodWilling')) return;
+        const arrDate = players[index]?.isExisting && players[index]?.arrivalDate
+            ? players[index].arrivalDate
+            : commonPlayerDetails.arrivalDate;
+        const depDate = players[index]?.isExisting && players[index]?.departureDate
+            ? players[index].departureDate
+            : commonPlayerDetails.departureDate;
+
+        const currentPlan = getResolvedMealPlan(players[index], arrDate, depDate);
+        const updatedPlan = currentPlan.map(row => (
+            row.date === dateStr ? { ...row, [mealKey]: !row[mealKey] } : row
+        ));
+
+        setPlayers(prev => {
+            const next = [...prev];
+            const currentPlayer = next[index];
+            if (!currentPlayer) return prev;
+            next[index] = { ...currentPlayer, mealPlan: updatedPlan };
+            return next;
+        });
+
+        void syncPlayerMealFromBackend(index, updatedPlan, arrDate, depDate);
     };
 
     const handleCoachChange = (index, e) => {
@@ -565,7 +865,7 @@ const Registration = () => {
     };
 
     const handlePlayerBlur = (index, field) => {
-        if (field === 'mobileNo' && !players[index]?.isExisting) {
+        if (field === 'mobileNo' && !isLockedField(players[index], 'mobileNo')) {
             const val = players[index]?.mobileNo;
             if (val && val.length !== 10) {
                 setErrors(prev => {
@@ -599,8 +899,8 @@ const Registration = () => {
     };
 
     const removePlayer = (index) => {
-        // Prevent removing existing saved records
-        if (players[index]?.isExisting) return;
+        // Prevent removing existing saved or AIU-mapped records
+        if (players[index]?.isExisting || players[index]?.isMapped) return;
         // For new university, enforce minimum 4 players
         if (!isExistingUniversity && players.length <= 4) {
             toast.error('Minimum 4 players are required (4 Main players fixed).');
@@ -634,7 +934,7 @@ const Registration = () => {
 
     const validateForm = () => {
         let isValid = true;
-        let newErrors = { team: {}, players: [], coaches: [] };
+        let newErrors = { team: {}, common: {}, players: [], coaches: [] };
 
         // Team validations
         if (!teamDetails.universityName.trim()) {
@@ -649,153 +949,133 @@ const Registration = () => {
             toast.error('Only universities present in the database can register. Please select your university from the list.');
         }
 
-        // For new university, contact and email are required
-        if (!isExistingUniversity) {
-            if (!teamDetails.universityContact.trim()) {
-                newErrors.team.universityContact = 'University contact is required';
-                isValid = false;
-            } else if (!/^[6-9]/.test(teamDetails.universityContact)) {
+        // Optional team contact/email format checks (only if non-empty)
+        if (teamDetails.universityContact?.trim()) {
+            if (!/^[6-9]/.test(teamDetails.universityContact)) {
                 newErrors.team.universityContact = 'Must start with 6, 7, 8, or 9';
                 isValid = false;
             } else if (!/^\d{10}$/.test(teamDetails.universityContact)) {
                 newErrors.team.universityContact = 'Must be exactly 10 digits';
                 isValid = false;
             }
+        }
 
-            const emailVal = (teamDetails.universityEmail || teamDetails.address || '').trim();
-            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-            if (!emailVal) {
-                newErrors.team.universityEmail = 'University email is required';
+        const emailVal = (teamDetails.universityEmail || teamDetails.address || '').trim();
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (emailVal && !emailRegex.test(emailVal)) {
+            newErrors.team.universityEmail = 'Please enter a valid email address';
+            isValid = false;
+        }
+
+        if (players.length > 6) {
+            toast.error('Maximum 6 players are allowed per university team.');
+            return false;
+        }
+
+        if (coaches.length > 2) {
+            toast.error('Maximum 2 Coach/Manager members are allowed per university team.');
+            return false;
+        }
+
+        // If any active player opted for meals ('Yes'), require Travel & Accommodation details above
+        const requiresTravelForMeals = players.some(
+            p => !isLockedField(p, 'foodWilling') && p.foodWilling === 'Yes'
+        );
+        let missingTravelForMeals = false;
+        if (requiresTravelForMeals) {
+            if (!commonPlayerDetails.transportMode) {
+                newErrors.common.transportMode = 'Mode of transport is required';
+                missingTravelForMeals = true;
                 isValid = false;
-            } else if (!emailRegex.test(emailVal)) {
-                newErrors.team.universityEmail = 'Please enter a valid email address';
+            }
+            if ((commonPlayerDetails.transportMode === 'Train' || commonPlayerDetails.transportMode === 'Flight') && !commonPlayerDetails.transportNumber?.trim()) {
+                newErrors.common.transportNumber = `${commonPlayerDetails.transportMode} number is required`;
+                missingTravelForMeals = true;
                 isValid = false;
             }
-
-            // Enforce minimum 4 players and max 6 players, and at least 1 coach for new university
-            if (!players || players.length < 4) {
-                toast.error('Minimum 4 players are required for university registration.');
-                return false;
+            if (!commonPlayerDetails.arrivalDate) {
+                newErrors.common.arrivalDate = 'Arrival date is required';
+                missingTravelForMeals = true;
+                isValid = false;
             }
-
-            if (players.length > 6) {
-                toast.error('Maximum 6 players are allowed (4 Main + 2 Reserves).');
-                return false;
+            if (!commonPlayerDetails.arrivalTime) {
+                newErrors.common.arrivalTime = 'Arrival time is required';
+                missingTravelForMeals = true;
+                isValid = false;
             }
-
-            if (!coaches || coaches.length < 1) {
-                toast.error('At least 1 Coach/Manager is required for new university registration.');
-                return false;
-            }
-
-            if (coaches.length > 2) {
-                toast.error('Maximum 2 Coach/Manager members are allowed.');
-                return false;
+            if (!commonPlayerDetails.departureDate) {
+                newErrors.common.departureDate = 'Departure date is required';
+                missingTravelForMeals = true;
+                isValid = false;
             }
         }
 
-        // For existing university, ensure at least one new player or coach is added
-        if (isExistingUniversity) {
-            const hasNewPlayer = players.some(p => !p.isExisting);
-            const hasNewCoach = coaches.some(c => !c.isExisting);
-            if (!hasNewPlayer && !hasNewCoach) {
-                toast.error('Please add at least 1 new Player or 1 new Coach/Manager to register for this university.');
-                return false;
+        // Optional common travel & accommodation format checks (only if non-empty)
+        if (commonPlayerDetails.arrivalDate) {
+            if (commonPlayerDetails.arrivalDate.split('-')[0]?.length > 4 || Number(commonPlayerDetails.arrivalDate.split('-')[0]) > 9999) {
+                newErrors.common.arrivalDate = 'Year cannot exceed 4 digits';
+                isValid = false;
+            } else if (commonPlayerDetails.arrivalDate < todayStr) {
+                newErrors.common.arrivalDate = 'Arrival date cannot be in the past';
+                isValid = false;
             }
-
-            if (players.length > 6) {
-                toast.error('Maximum 6 players are allowed per university team.');
-                return false;
-            }
-
-            if (coaches.length > 2) {
-                toast.error('Maximum 2 Coach/Manager members are allowed per university team.');
-                return false;
+        }
+        if (commonPlayerDetails.departureDate) {
+            if (commonPlayerDetails.departureDate.split('-')[0]?.length > 4 || Number(commonPlayerDetails.departureDate.split('-')[0]) > 9999) {
+                newErrors.common.departureDate = 'Year cannot exceed 4 digits';
+                isValid = false;
+            } else if (commonPlayerDetails.departureDate < todayStr) {
+                newErrors.common.departureDate = 'Departure date cannot be in the past';
+                isValid = false;
+            } else if (commonPlayerDetails.arrivalDate && commonPlayerDetails.departureDate < commonPlayerDetails.arrivalDate) {
+                newErrors.common.departureDate = 'Departure date cannot be before arrival date';
+                isValid = false;
             }
         }
 
-        // Player validations (only validate newly added players!)
+        // Player format checks (only validate non-empty fields; allow any empty field)
         players.forEach((player, index) => {
             let playerErrors = {};
-            if (player.isExisting) {
-                newErrors.players[index] = {};
-                return;
-            }
 
-            if (!player.playerName.trim()) {
-                playerErrors.playerName = 'Name is required';
-                isValid = false;
-            } else if (/[0-9]/.test(player.playerName)) {
+            if (player.playerName?.trim() && /[0-9]/.test(player.playerName)) {
                 playerErrors.playerName = 'Numbers are not allowed in player name';
                 isValid = false;
             }
 
-            if (!player.mobileNo.trim()) {
-                playerErrors.mobileNo = 'Mobile number is required';
-                isValid = false;
-            } else if (!/^[6-9]/.test(player.mobileNo)) {
-                playerErrors.mobileNo = 'Must start with 6, 7, 8, or 9';
-                isValid = false;
-            } else if (!/^\d{10}$/.test(player.mobileNo)) {
-                playerErrors.mobileNo = 'Must be exactly 10 digits';
-                isValid = false;
+            if (player.mobileNo?.trim()) {
+                if (!/^[6-9]/.test(player.mobileNo)) {
+                    playerErrors.mobileNo = 'Must start with 6, 7, 8, or 9';
+                    isValid = false;
+                } else if (!/^\d{10}$/.test(player.mobileNo)) {
+                    playerErrors.mobileNo = 'Must be exactly 10 digits';
+                    isValid = false;
+                }
             }
 
-            if (!player.gender) {
-                playerErrors.gender = 'Gender is required';
-                isValid = false;
-            }
-            if (!player.dob) {
-                playerErrors.dob = 'DOB is required';
-                isValid = false;
-            } else if (player.dob.split('-')[0]?.length > 4 || Number(player.dob.split('-')[0]) > 9999) {
-                playerErrors.dob = 'Year cannot exceed 4 digits';
-                isValid = false;
-            } else if (player.dob > todayStr) {
-                playerErrors.dob = 'Date of birth cannot be in the future';
-                isValid = false;
-            } else if (player.dob > maxDobStr) {
-                playerErrors.dob = 'Player must be at least 15 years old';
-                isValid = false;
-            }
-            if (!player.transportMode) {
-                playerErrors.transportMode = 'Transport mode is required';
-                isValid = false;
-            }
-            if ((player.transportMode === 'Train' || player.transportMode === 'Flight') && !player.transportNumber) {
-                playerErrors.transportNumber = 'Transport number is required';
-                isValid = false;
-            }
-            if (!player.arrivalDate) {
-                playerErrors.arrivalDate = 'Arrival date is required';
-                isValid = false;
-            } else if (player.arrivalDate.split('-')[0]?.length > 4 || Number(player.arrivalDate.split('-')[0]) > 9999) {
-                playerErrors.arrivalDate = 'Year cannot exceed 4 digits';
-                isValid = false;
-            } else if (player.arrivalDate < todayStr) {
-                playerErrors.arrivalDate = 'Arrival date cannot be in the past';
-                isValid = false;
-            }
-            if (!player.arrivalTime) {
-                playerErrors.arrivalTime = 'Arrival time is required';
-                isValid = false;
-            }
-            if (player.departureDate) {
-                if (player.departureDate.split('-')[0]?.length > 4 || Number(player.departureDate.split('-')[0]) > 9999) {
-                    playerErrors.departureDate = 'Year cannot exceed 4 digits';
+            if (player.dob) {
+                if (player.dob.split('-')[0]?.length > 4 || Number(player.dob.split('-')[0]) > 9999) {
+                    playerErrors.dob = 'Year cannot exceed 4 digits';
                     isValid = false;
-                } else if (player.departureDate < todayStr) {
-                    playerErrors.departureDate = 'Departure date cannot be in the past';
+                } else if (player.dob > todayStr) {
+                    playerErrors.dob = 'Date of birth cannot be in the future';
                     isValid = false;
-                } else if (player.arrivalDate && player.departureDate < player.arrivalDate) {
-                    playerErrors.departureDate = 'Departure date cannot be before arrival date';
+                } else if (player.dob > maxDobStr) {
+                    playerErrors.dob = 'Player must be at least 15 years old';
+                    isValid = false;
+                }
+            }
+
+            // If Mobile Number is entered, selecting Opt for Meals (Yes or No) is mandatory
+            if (player.mobileNo?.trim() && !isLockedField(player, 'foodWilling')) {
+                if (!player.foodWilling || !['Yes', 'No'].includes(player.foodWilling)) {
+                    playerErrors.foodWilling = 'Please select Yes or No for Opt for Meals';
                     isValid = false;
                 }
             }
             newErrors.players[index] = playerErrors;
         });
 
-        // Coach validations (only validate newly added coaches!)
+        // Coach format checks (only validate non-empty fields; allow any empty field)
         coaches.forEach((coach, index) => {
             let coachErrors = {};
             if (coach.isExisting) {
@@ -803,38 +1083,23 @@ const Registration = () => {
                 return;
             }
 
-            if (!coach.role) {
-                coachErrors.role = 'Role is required';
-                isValid = false;
-            }
-            if (!coach.name.trim()) {
-                coachErrors.name = 'Name is required';
-                isValid = false;
-            } else if (/[0-9]/.test(coach.name)) {
+            if (coach.name?.trim() && /[0-9]/.test(coach.name)) {
                 coachErrors.name = 'Numbers are not allowed in name';
                 isValid = false;
             }
 
-            if (!coach.mobileNo.trim()) {
-                coachErrors.mobileNo = 'Mobile number is required';
-                isValid = false;
-            } else if (!/^[6-9]/.test(coach.mobileNo)) {
-                coachErrors.mobileNo = 'Must start with 6, 7, 8, or 9';
-                isValid = false;
-            } else if (!/^\d{10}$/.test(coach.mobileNo)) {
-                coachErrors.mobileNo = 'Must be exactly 10 digits';
-                isValid = false;
+            if (coach.mobileNo?.trim()) {
+                if (!/^[6-9]/.test(coach.mobileNo)) {
+                    coachErrors.mobileNo = 'Must start with 6, 7, 8, or 9';
+                    isValid = false;
+                } else if (!/^\d{10}$/.test(coach.mobileNo)) {
+                    coachErrors.mobileNo = 'Must be exactly 10 digits';
+                    isValid = false;
+                }
             }
 
-            if (!coach.mailId.trim()) {
-                coachErrors.mailId = 'Email is required';
-                isValid = false;
-            } else if (!/^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,4}$/i.test(coach.mailId)) {
+            if (coach.mailId?.trim() && !/^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,4}$/i.test(coach.mailId)) {
                 coachErrors.mailId = 'Invalid email address';
-                isValid = false;
-            }
-            if (!coach.gender) {
-                coachErrors.gender = 'Gender is required';
                 isValid = false;
             }
             newErrors.coaches[index] = coachErrors;
@@ -842,16 +1107,16 @@ const Registration = () => {
 
         // Duplicate checks across form members
         const seenMobileIndices = new Map();
-        // Pre-fill existing records so new members cannot duplicate existing ones
+        // Pre-fill locked existing records so new entries cannot duplicate existing ones
         players.forEach((p, idx) => {
-            if (p.isExisting && p.mobileNo) seenMobileIndices.set(p.mobileNo.trim(), { type: 'existing', index: idx });
+            if (isLockedField(p, 'mobileNo') && p.mobileNo) seenMobileIndices.set(p.mobileNo.trim(), { type: 'existing', index: idx });
         });
         coaches.forEach((c, idx) => {
             if (c.isExisting && c.mobileNo) seenMobileIndices.set(c.mobileNo.trim(), { type: 'existing', index: idx });
         });
 
         players.forEach((player, index) => {
-            if (player.isExisting) return;
+            if (isLockedField(player, 'mobileNo')) return;
             const mob = player.mobileNo?.trim();
             if (mob && /^\d{10}$/.test(mob)) {
                 if (seenMobileIndices.has(mob)) {
@@ -910,7 +1175,14 @@ const Registration = () => {
         setErrors(newErrors);
 
         if (!isValid) {
-            toast.error('Please correct the errors in the form.');
+            const hasFoodSelectionError = (newErrors.players || []).some(pe => Boolean(pe?.foodWilling));
+            if (hasFoodSelectionError) {
+                toast.error('Please select Opt for Meals (Yes or No) for players with a Mobile Number.');
+            } else if (missingTravelForMeals) {
+                toast.error('Please fill all Travel & Accommodation details above before submitting.');
+            } else {
+                toast.error('Please correct the errors in the form.');
+            }
         }
 
         return isValid;
@@ -924,15 +1196,61 @@ const Registration = () => {
         setTimeout(() => setCopiedField(''), 2000);
     };
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
+    const getPendingMealSummary = () => {
+        const optedPlayers = players.filter(
+            p => !isLockedField(p, 'foodWilling') && p.foodWilling === 'Yes' && Boolean(p.mobileNo?.trim())
+        );
+        const totalAmount = optedPlayers.reduce((sum, p) => {
+            const rows = (Array.isArray(p.mealPlan) && p.mealPlan.length > 0)
+                ? p.mealPlan
+                : getResolvedMealPlan(
+                    p,
+                    p.isExisting ? (p.arrivalDate || commonPlayerDetails.arrivalDate) : commonPlayerDetails.arrivalDate,
+                    p.isExisting ? (p.departureDate || commonPlayerDetails.departureDate) : commonPlayerDetails.departureDate
+                );
+            const playerAmt = Number(p.mealTotalAmount) ||
+                rows.reduce((acc, r) => acc + (typeof r.amount === 'number' ? r.amount : 0), 0);
+            return sum + playerAmt;
+        }, 0);
+        return {
+            optedPlayersCount: optedPlayers.length,
+            totalAmount
+        };
+    };
 
+    const hasPendingMealOptIn = useMemo(
+        () => players.some(p => !isLockedField(p, 'foodWilling') && p.foodWilling === 'Yes' && Boolean(p.mobileNo?.trim())),
+        [players]
+    );
+
+    const openPaymentModeModal = () => {
+        if (!validateForm()) return;
+        if (!selectedUniversity) {
+            toast.error('Only universities present in the database can register. Please select your university from the list.');
+            return;
+        }
+        const summary = getPendingMealSummary();
+        setPaymentModal({
+            open: true,
+            step: 'select',
+            totalAmount: summary.totalAmount,
+            optedPlayersCount: summary.optedPlayersCount
+        });
+    };
+
+    const executeSubmit = async (mealPaymentMode = '', onlinePayment = null) => {
         if (!validateForm()) return;
 
         if (!selectedUniversity) {
             toast.error('Only universities present in the database can register. Please select your university from the list.');
             return;
         }
+
+        const playersToSubmit = players.filter(hasPlayerManualInput);
+        const coachesToSubmit = coaches.filter(c => (
+            c.isExisting ||
+            Boolean(c.name?.trim() || c.mobileNo?.trim() || c.mailId?.trim())
+        ));
 
         const payload = {
             universityId: (selectedUniversity?.isExistingUniversity ? (selectedUniversity.registrationId || selectedUniversity._id) : undefined),
@@ -943,21 +1261,36 @@ const Registration = () => {
                 universityEmail: (teamDetails.universityEmail || teamDetails.address || '').trim(),
                 address: (teamDetails.universityEmail || teamDetails.address || '').trim()
             },
-            players: players.map(p => ({
+            commonPlayerDetails,
+            ...(onlinePayment ? { onlinePayment } : {}),
+            players: playersToSubmit.map(p => ({
                 _id: p.isExisting ? p._id : undefined,
                 playerName: p.playerName,
+                fideId: p.fideId || '',
+                aiuId: p.aiuId || '',
                 mobileNo: p.mobileNo,
                 gender: p.gender,
                 dob: p.dob,
-                transportMode: p.transportMode,
-                transportNumber: p.transportNumber,
-                arrivalDate: p.arrivalDate,
-                arrivalTime: p.arrivalTime,
-                departureDate: p.departureDate,
-                departureTime: p.departureTime,
-                accommodation: p.accommodation
+                foodWilling: p.foodWilling || '',
+                mealPlan: p.foodWilling === 'Yes'
+                    ? getResolvedMealPlan(
+                        p,
+                        p.isExisting ? (p.arrivalDate || commonPlayerDetails.arrivalDate) : commonPlayerDetails.arrivalDate,
+                        p.isExisting ? (p.departureDate || commonPlayerDetails.departureDate) : commonPlayerDetails.departureDate
+                    )
+                    : [],
+                mealPaymentMode: p.foodWilling === 'Yes'
+                    ? (!isLockedField(p, 'foodWilling') ? mealPaymentMode : (p.mealPaymentMode || ''))
+                    : '',
+                transportMode: p.isExisting ? (p.transportMode || commonPlayerDetails.transportMode) : commonPlayerDetails.transportMode,
+                transportNumber: p.isExisting ? (p.transportNumber || commonPlayerDetails.transportNumber) : commonPlayerDetails.transportNumber,
+                arrivalDate: p.isExisting ? (p.arrivalDate || commonPlayerDetails.arrivalDate) : commonPlayerDetails.arrivalDate,
+                arrivalTime: p.isExisting ? (p.arrivalTime || commonPlayerDetails.arrivalTime) : commonPlayerDetails.arrivalTime,
+                departureDate: p.isExisting ? (p.departureDate || commonPlayerDetails.departureDate) : commonPlayerDetails.departureDate,
+                departureTime: p.isExisting ? (p.departureTime || commonPlayerDetails.departureTime) : commonPlayerDetails.departureTime,
+                accommodation: p.isExisting ? (p.accommodation || commonPlayerDetails.accommodation) : commonPlayerDetails.accommodation
             })),
-            coaches: coaches.map(c => ({
+            coaches: coachesToSubmit.map(c => ({
                 _id: c.isExisting ? c._id : undefined,
                 role: c.role,
                 name: c.name,
@@ -975,33 +1308,107 @@ const Registration = () => {
             const data = await res.json();
 
             if (res.ok) {
-                toast.success(isExistingUniversity ? 'New participants registered successfully!' : 'Registration successful!');
-                const sampleCreds = data.summary?.sampleCredentials || {
-                    name: players.find(p => !p.isExisting)?.playerName || coaches.find(c => !c.isExisting)?.name || '',
-                    mobile: players.find(p => !p.isExisting)?.mobileNo || coaches.find(c => !c.isExisting)?.mobileNo || '',
+                setPaymentModal({ open: false, step: 'select', totalAmount: 0, optedPlayersCount: 0 });
+                toast.success(isExistingUniversity ? 'Registration updated successfully!' : 'Registration successful!');
+                const createdCredsList = Array.isArray(data.summary?.createdCredentials)
+                    ? data.summary.createdCredentials
+                    : (data.summary?.sampleCredentials?.mobile ? [data.summary.sampleCredentials] : []);
+                const sampleCreds = createdCredsList[0] || {
+                    name: '',
+                    mobile: '',
                     password: 'Aditya@123'
                 };
 
                 setSuccessModal({
                     open: true,
                     universityName: teamDetails.universityName,
-                    totalPlayers: data.summary?.totalPlayers ?? players.length,
-                    totalCoaches: data.summary?.totalCoaches ?? coaches.length,
-                    newPlayersAdded: data.summary?.newPlayersAdded ?? (isExistingUniversity ? players.filter(p => !p.isExisting).length : players.length),
-                    newCoachesAdded: data.summary?.newCoachesAdded ?? (isExistingUniversity ? coaches.filter(c => !c.isExisting).length : coaches.length),
-                    accountsCreated: data.summary?.accountsCreated ?? 0,
+                    totalPlayers: data.summary?.totalPlayers ?? playersToSubmit.length,
+                    totalCoaches: data.summary?.totalCoaches ?? coachesToSubmit.length,
+                    newPlayersAdded: data.summary?.newPlayersAdded ?? playersToSubmit.filter(p => !p.isExisting).length,
+                    newCoachesAdded: data.summary?.newCoachesAdded ?? coachesToSubmit.filter(c => !c.isExisting).length,
+                    accountsCreated: data.summary?.accountsCreated ?? createdCredsList.length,
                     isExistingUniversity: Boolean(data.summary?.isExistingUniversity),
+                    createdCredentials: createdCredsList,
                     sampleCredentials: sampleCreds
                 });
             } else {
+                setPaymentModal(prev => ({ ...prev, open: false }));
                 toast.error(data.message || data.error || 'Failed to submit registration');
             }
         } catch (error) {
             console.error('Submit error:', error);
+            setPaymentModal(prev => ({ ...prev, open: false }));
             toast.error('Server error, please try again.');
         } finally {
             setSubmitting(false);
         }
+    };
+
+    const handleOnlinePayAndSubmit = async () => {
+        if (!validateForm()) return;
+        if (!selectedUniversity) {
+            toast.error('Only universities present in the database can register. Please select your university from the list.');
+            return;
+        }
+
+        if (Number(paymentModal.totalAmount) <= 0) {
+            await executeSubmit('Online', null);
+            return;
+        }
+
+        const payableOptedPlayers = players
+            .filter(p => !isLockedField(p, 'foodWilling') && p.foodWilling === 'Yes' && Boolean(p.mobileNo?.trim()))
+            .map(p => ({
+                playerName: p.playerName,
+                mobileNo: p.mobileNo,
+                foodWilling: p.foodWilling,
+                arrivalDate: p.isExisting ? (p.arrivalDate || commonPlayerDetails.arrivalDate) : commonPlayerDetails.arrivalDate,
+                departureDate: p.isExisting ? (p.departureDate || commonPlayerDetails.departureDate) : commonPlayerDetails.departureDate,
+                mealPlan: getResolvedMealPlan(
+                    p,
+                    p.isExisting ? (p.arrivalDate || commonPlayerDetails.arrivalDate) : commonPlayerDetails.arrivalDate,
+                    p.isExisting ? (p.departureDate || commonPlayerDetails.departureDate) : commonPlayerDetails.departureDate
+                )
+            }));
+
+        if (payableOptedPlayers.length === 0) {
+            toast.error('No meal-opted players found to process payment.');
+            return;
+        }
+
+        const firstPayer = payableOptedPlayers[0];
+        setOnlinePaying(true);
+        try {
+            const paymentResult = await processOnlineMealPayment({
+                universityName: teamDetails.universityName,
+                players: payableOptedPlayers,
+                commonPlayerDetails,
+                payerName: firstPayer.playerName || teamDetails.universityName,
+                payerContact: firstPayer.mobileNo || teamDetails.universityContact || '',
+                payerEmail: (teamDetails.universityEmail || teamDetails.address || '').trim()
+            });
+            await executeSubmit('Online', {
+                orderId: paymentResult.orderId,
+                paymentId: paymentResult.paymentId
+            });
+        } catch (err) {
+            if (err?.message === 'PAYMENT_CANCELLED') {
+                toast.info('Payment was cancelled. You can retry or switch to Offline mode.');
+            } else {
+                toast.error(err?.message || 'Online payment failed. Please try again.');
+            }
+        } finally {
+            setOnlinePaying(false);
+        }
+    };
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        if (hasPendingMealOptIn) {
+            openPaymentModeModal();
+            return;
+        }
+        await executeSubmit('');
     };
 
     return (
@@ -1205,6 +1612,161 @@ const Registration = () => {
 
                     {isUniversitySelected && (
                         <>
+                    {/* Common Travel & Accommodation Section (Applies to all players) */}
+                    {(() => {
+                        const isCommonTravelReadOnly = isExistingUniversity && players.every(p => isLockedField(p, 'mobileNo') && isLockedField(p, 'foodWilling'));
+                        const readOnlySx = isCommonTravelReadOnly ? { bgcolor: '#f8fafc', borderRadius: 1 } : {};
+                        return (
+                            <Box component="fieldset" className="section-fieldset">
+                                <Box component="legend" className="section-legend">Travel &amp; Accommodation Details</Box>
+                                <Typography variant="body2" sx={{ color: '#64748b', fontSize: '13px', mb: 2 }}>
+                                    Common travel and accommodation details applicable to all players of this university.
+                                </Typography>
+
+                                <Box className="form-grid">
+                                    <Box sx={{ mt: 1 }}>
+                                        <TextField
+                                            select
+                                            fullWidth
+                                            label="Mode of Transport*"
+                                            name="transportMode"
+                                            value={commonPlayerDetails.transportMode}
+                                            onChange={handleCommonPlayerChange}
+                                            error={!!errors.common?.transportMode}
+                                            helperText={errors.common?.transportMode}
+                                            disabled={isCommonTravelReadOnly}
+                                            sx={readOnlySx}
+                                        >
+                                            <MenuItem value="Own">Own Vehicle</MenuItem>
+                                            <MenuItem value="Bus">Bus</MenuItem>
+                                            <MenuItem value="Train">Train</MenuItem>
+                                            <MenuItem value="Flight">Flight</MenuItem>
+                                        </TextField>
+                                    </Box>
+                                    {(commonPlayerDetails.transportMode === 'Train' || commonPlayerDetails.transportMode === 'Flight') && (
+                                        <Box sx={{ mt: 1 }}>
+                                            <TextField
+                                                fullWidth
+                                                label={`${commonPlayerDetails.transportMode} No.*`}
+                                                name="transportNumber"
+                                                value={commonPlayerDetails.transportNumber || ''}
+                                                onChange={handleCommonPlayerChange}
+                                                error={!!errors.common?.transportNumber}
+                                                helperText={errors.common?.transportNumber}
+                                                disabled={isCommonTravelReadOnly}
+                                                slotProps={{ input: { readOnly: isCommonTravelReadOnly } }}
+                                                sx={readOnlySx}
+                                            />
+                                        </Box>
+                                    )}
+                                    <Box sx={{ mt: 1 }}>
+                                        <FormControl component="fieldset">
+                                            <FormLabel component="legend" sx={{ fontSize: '12px', mb: 0.5, color: '#0D233B', fontWeight: 500 }}>Accommodation Required?*</FormLabel>
+                                            <RadioGroup
+                                                row
+                                                name="common-accommodation"
+                                                value={commonPlayerDetails.accommodation}
+                                                onChange={(e) => handleCommonPlayerChange({ target: { name: 'accommodation', value: e.target.value } })}
+                                            >
+                                                <FormControlLabel value="Yes" control={<Radio size="small" disabled={isCommonTravelReadOnly} />} label="Yes" />
+                                                <FormControlLabel value="No" control={<Radio size="small" disabled={isCommonTravelReadOnly} />} label="No" />
+                                            </RadioGroup>
+                                        </FormControl>
+                                    </Box>
+                                </Box>
+
+                                <Box className="form-grid" sx={{ mb: 0 }}>
+                                    <Box sx={{ mt: 1 }}>
+                                        <TextField
+                                            fullWidth
+                                            label="Date of Arrival*"
+                                            name="arrivalDate"
+                                            type="date"
+                                            inputProps={{
+                                                min: todayStr,
+                                                max: "9999-12-31"
+                                            }}
+                                            slotProps={{
+                                                inputLabel: { shrink: true },
+                                                htmlInput: { min: todayStr, max: "9999-12-31" },
+                                                input: { readOnly: isCommonTravelReadOnly }
+                                            }}
+                                            placeholder=" "
+                                            value={commonPlayerDetails.arrivalDate}
+                                            onChange={handleCommonPlayerChange}
+                                            error={!!errors.common?.arrivalDate}
+                                            helperText={errors.common?.arrivalDate}
+                                            disabled={isCommonTravelReadOnly}
+                                            sx={readOnlySx}
+                                        />
+                                    </Box>
+                                    <Box sx={{ mt: 1 }}>
+                                        <TextField
+                                            fullWidth
+                                            label="Time of Arrival*"
+                                            name="arrivalTime"
+                                            type="time"
+                                            slotProps={{
+                                                inputLabel: { shrink: true },
+                                                input: { readOnly: isCommonTravelReadOnly }
+                                            }}
+                                            placeholder=" "
+                                            value={commonPlayerDetails.arrivalTime}
+                                            onChange={handleCommonPlayerChange}
+                                            error={!!errors.common?.arrivalTime}
+                                            helperText={errors.common?.arrivalTime}
+                                            disabled={isCommonTravelReadOnly}
+                                            sx={readOnlySx}
+                                        />
+                                    </Box>
+                                    <Box sx={{ mt: 1 }}>
+                                        <TextField
+                                            fullWidth
+                                            label="Date of Departure*"
+                                            name="departureDate"
+                                            type="date"
+                                            inputProps={{
+                                                min: commonPlayerDetails.arrivalDate || todayStr,
+                                                max: "9999-12-31"
+                                            }}
+                                            slotProps={{
+                                                inputLabel: { shrink: true },
+                                                htmlInput: { min: commonPlayerDetails.arrivalDate || todayStr, max: "9999-12-31" },
+                                                input: { readOnly: isCommonTravelReadOnly }
+                                            }}
+                                            placeholder=" "
+                                            value={commonPlayerDetails.departureDate}
+                                            onChange={handleCommonPlayerChange}
+                                            error={!!errors.common?.departureDate}
+                                            helperText={errors.common?.departureDate}
+                                            disabled={isCommonTravelReadOnly}
+                                            sx={readOnlySx}
+                                        />
+                                    </Box>
+                                    <Box sx={{ mt: 1 }}>
+                                        <TextField
+                                            fullWidth
+                                            label="Time of Departure"
+                                            name="departureTime"
+                                            type="time"
+                                            slotProps={{
+                                                inputLabel: { shrink: true },
+                                                input: { readOnly: isCommonTravelReadOnly }
+                                            }}
+                                            placeholder=" "
+                                            value={commonPlayerDetails.departureTime}
+                                            onChange={handleCommonPlayerChange}
+                                            error={!!errors.common?.departureTime}
+                                            helperText={errors.common?.departureTime}
+                                            disabled={isCommonTravelReadOnly}
+                                            sx={readOnlySx}
+                                        />
+                                    </Box>
+                                </Box>
+                            </Box>
+                        );
+                    })()}
+
                     {/* Players Section */}
                     <Box component="fieldset" className="section-fieldset">
                         <Box component="legend" className="section-legend">Player Details</Box>
@@ -1231,28 +1793,44 @@ const Registration = () => {
                                                 }}
                                             />
                                         ) : (
-                                            <Chip
-                                                label={index >= 4 ? "Optional Entry" : "New Entry"}
-                                                size="small"
-                                                sx={{
-                                                    height: 22,
-                                                    fontSize: '11px',
-                                                    fontWeight: 700,
-                                                    bgcolor: index >= 4 ? '#ecfdf5' : '#fef3c7',
-                                                    color: index >= 4 ? '#047857' : '#b45309',
-                                                    border: index >= 4 ? '1px solid #a7f3d0' : '1px solid #fde68a'
-                                                }}
-                                            />
+                                            <>
+                                                <Chip
+                                                    label={index >= 4 ? "Optional Entry" : "New Entry"}
+                                                    size="small"
+                                                    sx={{
+                                                        height: 22,
+                                                        fontSize: '11px',
+                                                        fontWeight: 700,
+                                                        bgcolor: index >= 4 ? '#ecfdf5' : '#fef3c7',
+                                                        color: index >= 4 ? '#047857' : '#b45309',
+                                                        border: index >= 4 ? '1px solid #a7f3d0' : '1px solid #fde68a'
+                                                    }}
+                                                />
+                                                {player.isMapped && (
+                                                    <Chip
+                                                        label="Synced from AIU Roster"
+                                                        size="small"
+                                                        sx={{
+                                                            height: 22,
+                                                            fontSize: '11px',
+                                                            fontWeight: 700,
+                                                            bgcolor: '#eff6ff',
+                                                            color: '#0b5299',
+                                                            border: '1px solid #bfdbfe'
+                                                        }}
+                                                    />
+                                                )}
+                                            </>
                                         )}
                                     </Box>
-                                    {!player.isExisting && (!isExistingUniversity ? players.length > 4 : true) && (
+                                    {!player.isExisting && !player.isMapped && (!isExistingUniversity ? players.length > 4 : true) && (
                                         <Box component="button" type="button" className="remove-player-btn" onClick={() => removePlayer(index)}>
                                             Remove
                                         </Box>
                                     )}
                                 </Box>
 
-                                <Box className="form-grid">
+                                <Box className="form-grid" sx={{ mb: 0 }}>
                                     <Box sx={{ mt: 1 }}>
                                         <TextField
                                             fullWidth
@@ -1262,9 +1840,9 @@ const Registration = () => {
                                             onChange={(e) => handlePlayerChange(index, e)}
                                             error={!!errors.players[index]?.playerName}
                                             helperText={errors.players[index]?.playerName}
-                                            disabled={player.isExisting}
-                                            slotProps={{ input: { readOnly: player.isExisting } }}
-                                            sx={player.isExisting ? { bgcolor: '#f8fafc', borderRadius: 1 } : {}}
+                                            disabled={isLockedField(player, 'playerName')}
+                                            slotProps={{ input: { readOnly: isLockedField(player, 'playerName') } }}
+                                            sx={isLockedField(player, 'playerName') ? { bgcolor: '#f8fafc', borderRadius: 1 } : {}}
                                         />
                                     </Box>
                                     <Box sx={{ mt: 1 }}>
@@ -1274,13 +1852,29 @@ const Registration = () => {
                                             name="fideId"
                                             value={player.fideId || ''}
                                             onChange={(e) => handlePlayerChange(index, e)}
-                                            disabled={player.isExisting}
+                                            disabled={isLockedField(player, 'fideId')}
                                             placeholder="e.g. 25000014"
                                             slotProps={{
-                                                input: { readOnly: player.isExisting },
+                                                input: { readOnly: isLockedField(player, 'fideId') },
                                                 htmlInput: { maxLength: 15, inputMode: 'numeric' }
                                             }}
-                                            sx={player.isExisting ? { bgcolor: '#f8fafc', borderRadius: 1 } : {}}
+                                            sx={isLockedField(player, 'fideId') ? { bgcolor: '#f8fafc', borderRadius: 1 } : {}}
+                                        />
+                                    </Box>
+                                    <Box sx={{ mt: 1 }}>
+                                        <TextField
+                                            fullWidth
+                                            label="AIU - ID"
+                                            name="aiuId"
+                                            value={player.aiuId || ''}
+                                            onChange={(e) => handlePlayerChange(index, e)}
+                                            disabled={isLockedField(player, 'aiuId')}
+                                            placeholder="e.g. AIU-2026-001"
+                                            slotProps={{
+                                                input: { readOnly: isLockedField(player, 'aiuId') },
+                                                htmlInput: { maxLength: 30 }
+                                            }}
+                                            sx={isLockedField(player, 'aiuId') ? { bgcolor: '#f8fafc', borderRadius: 1 } : {}}
                                         />
                                     </Box>
                                     <Box sx={{ mt: 1 }}>
@@ -1291,15 +1885,16 @@ const Registration = () => {
                                             type="tel"
                                             value={player.mobileNo}
                                             onChange={(e) => handlePlayerChange(index, e)}
+                                            onFocus={() => handlePlayerMobileFocus(index)}
                                             onBlur={() => handlePlayerBlur(index, 'mobileNo')}
                                             error={!!errors.players[index]?.mobileNo}
                                             helperText={errors.players[index]?.mobileNo}
-                                            disabled={player.isExisting}
+                                            disabled={isLockedField(player, 'mobileNo')}
                                             slotProps={{
-                                                input: { readOnly: player.isExisting },
+                                                input: { readOnly: isLockedField(player, 'mobileNo') },
                                                 htmlInput: { maxLength: 10, inputMode: 'numeric' }
                                             }}
-                                            sx={player.isExisting ? { bgcolor: '#f8fafc', borderRadius: 1 } : {}}
+                                            sx={isLockedField(player, 'mobileNo') ? { bgcolor: '#f8fafc', borderRadius: 1 } : {}}
                                         />
                                     </Box>
                                     <Box sx={{ mt: 1 }}>
@@ -1312,8 +1907,8 @@ const Registration = () => {
                                             onChange={(e) => handlePlayerChange(index, e)}
                                             error={!!errors.players[index]?.gender}
                                             helperText={errors.players[index]?.gender}
-                                            disabled={player.isExisting}
-                                            sx={player.isExisting ? { bgcolor: '#f8fafc', borderRadius: 1 } : {}}
+                                            disabled={isLockedField(player, 'gender')}
+                                            sx={isLockedField(player, 'gender') ? { bgcolor: '#f8fafc', borderRadius: 1 } : {}}
                                         >
                                             <MenuItem value="Male">Male</MenuItem>
                                             <MenuItem value="Female">Female</MenuItem>
@@ -1333,151 +1928,178 @@ const Registration = () => {
                                             slotProps={{
                                                 inputLabel: { shrink: true },
                                                 htmlInput: { max: maxDobStr, min: "1900-01-01" },
-                                                input: { readOnly: player.isExisting }
+                                                input: { readOnly: isLockedField(player, 'dob') }
                                             }}
                                             placeholder=" "
                                             value={player.dob}
                                             onChange={(e) => handlePlayerChange(index, e)}
                                             error={!!errors.players[index]?.dob}
                                             helperText={errors.players[index]?.dob}
-                                            disabled={player.isExisting}
-                                            sx={player.isExisting ? { bgcolor: '#f8fafc', borderRadius: 1 } : {}}
+                                            disabled={isLockedField(player, 'dob')}
+                                            sx={isLockedField(player, 'dob') ? { bgcolor: '#f8fafc', borderRadius: 1 } : {}}
                                         />
                                     </Box>
                                     <Box sx={{ mt: 1 }}>
-                                        <TextField
-                                            select
-                                            fullWidth
-                                            label="Mode of Transport*"
-                                            name="transportMode"
-                                            value={player.transportMode}
-                                            onChange={(e) => handlePlayerChange(index, e)}
-                                            error={!!errors.players[index]?.transportMode}
-                                            helperText={errors.players[index]?.transportMode}
-                                            disabled={player.isExisting}
-                                            sx={player.isExisting ? { bgcolor: '#f8fafc', borderRadius: 1 } : {}}
-                                        >
-                                            <MenuItem value="Own">Own Vehicle</MenuItem>
-                                            <MenuItem value="Bus">Bus</MenuItem>
-                                            <MenuItem value="Train">Train</MenuItem>
-                                            <MenuItem value="Flight">Flight</MenuItem>
-                                        </TextField>
-                                    </Box>
-                                    {(player.transportMode === 'Train' || player.transportMode === 'Flight') && (
-                                        <Box sx={{ mt: 1 }}>
-                                            <TextField
-                                                fullWidth
-                                                label={`${player.transportMode} No.*`}
-                                                name="transportNumber"
-                                                value={player.transportNumber || ''}
-                                                onChange={(e) => handlePlayerChange(index, e)}
-                                                error={!!errors.players[index]?.transportNumber}
-                                                helperText={errors.players[index]?.transportNumber}
-                                                disabled={player.isExisting}
-                                                slotProps={{ input: { readOnly: player.isExisting } }}
-                                                sx={player.isExisting ? { bgcolor: '#f8fafc', borderRadius: 1 } : {}}
-                                            />
-                                        </Box>
-                                    )}
-                                </Box>
-
-                                <Box className="form-grid">
-                                    <Box sx={{ mt: 1 }}>
-                                        <TextField
-                                            fullWidth
-                                            label="Date of Arrival*"
-                                            name="arrivalDate"
-                                            type="date"
-                                            inputProps={{
-                                                min: todayStr,
-                                                max: "9999-12-31"
-                                            }}
-                                            slotProps={{
-                                                inputLabel: { shrink: true },
-                                                htmlInput: { min: todayStr, max: "9999-12-31" },
-                                                input: { readOnly: player.isExisting }
-                                            }}
-                                            placeholder=" "
-                                            value={player.arrivalDate}
-                                            onChange={(e) => handlePlayerChange(index, e)}
-                                            error={!!errors.players[index]?.arrivalDate}
-                                            helperText={errors.players[index]?.arrivalDate}
-                                            disabled={player.isExisting}
-                                            sx={player.isExisting ? { bgcolor: '#f8fafc', borderRadius: 1 } : {}}
-                                        />
-                                    </Box>
-                                    <Box sx={{ mt: 1 }}>
-                                        <TextField
-                                            fullWidth
-                                            label="Time of Arrival*"
-                                            name="arrivalTime"
-                                            type="time"
-                                            slotProps={{
-                                                inputLabel: { shrink: true },
-                                                input: { readOnly: player.isExisting }
-                                            }}
-                                            placeholder=" "
-                                            value={player.arrivalTime}
-                                            onChange={(e) => handlePlayerChange(index, e)}
-                                            error={!!errors.players[index]?.arrivalTime}
-                                            helperText={errors.players[index]?.arrivalTime}
-                                            disabled={player.isExisting}
-                                            sx={player.isExisting ? { bgcolor: '#f8fafc', borderRadius: 1 } : {}}
-                                        />
-                                    </Box>
-                                    <Box sx={{ mt: 1 }}>
-                                        <TextField
-                                            fullWidth
-                                            label="Date of Departure"
-                                            name="departureDate"
-                                            type="date"
-                                            inputProps={{
-                                                min: player.arrivalDate || todayStr,
-                                                max: "9999-12-31"
-                                            }}
-                                            slotProps={{
-                                                inputLabel: { shrink: true },
-                                                htmlInput: { min: player.arrivalDate || todayStr, max: "9999-12-31" },
-                                                input: { readOnly: player.isExisting }
-                                            }}
-                                            placeholder=" "
-                                            value={player.departureDate}
-                                            onChange={(e) => handlePlayerChange(index, e)}
-                                            error={!!errors.players[index]?.departureDate}
-                                            helperText={errors.players[index]?.departureDate}
-                                            disabled={player.isExisting}
-                                            sx={player.isExisting ? { bgcolor: '#f8fafc', borderRadius: 1 } : {}}
-                                        />
-                                    </Box>
-                                    <Box sx={{ mt: 1 }}>
-                                        <TextField
-                                            fullWidth
-                                            label="Time of Departure"
-                                            name="departureTime"
-                                            type="time"
-                                            slotProps={{
-                                                inputLabel: { shrink: true },
-                                                input: { readOnly: player.isExisting }
-                                            }}
-                                            placeholder=" "
-                                            value={player.departureTime}
-                                            onChange={(e) => handlePlayerChange(index, e)}
-                                            error={!!errors.players[index]?.departureTime}
-                                            helperText={errors.players[index]?.departureTime}
-                                            disabled={player.isExisting}
-                                            sx={player.isExisting ? { bgcolor: '#f8fafc', borderRadius: 1 } : {}}
-                                        />
-                                    </Box>
-                                    <Box sx={{ mt: 1 }}>
-                                        <FormControl component="fieldset">
-                                            <FormLabel component="legend" sx={{ fontSize: '12px', mb: 0.5, color: '#0D233B', fontWeight: 500 }}>Accommodation Required?*</FormLabel>
-                                            <RadioGroup row name={`player-accommodation-${index}`} value={player.accommodation} onChange={(e) => handlePlayerChange(index, { target: { name: 'accommodation', value: e.target.value } })}>
-                                                <FormControlLabel value="Yes" control={<Radio size="small" disabled={player.isExisting} />} label="Yes" />
-                                                <FormControlLabel value="No" control={<Radio size="small" disabled={player.isExisting} />} label="No" />
+                                        <FormControl component="fieldset" error={!!errors.players[index]?.foodWilling}>
+                                            <FormLabel component="legend" sx={{ fontSize: '12px', mb: 0.5, color: '#0D233B', fontWeight: 500 }}>Opt for Meals?*</FormLabel>
+                                            <RadioGroup
+                                                row
+                                                name={`foodWilling-${index}`}
+                                                value={player.foodWilling || ''}
+                                                onChange={(e) => handlePlayerChange(index, { target: { name: 'foodWilling', value: e.target.value } })}
+                                            >
+                                                <FormControlLabel value="Yes" control={<Radio size="small" disabled={isLockedField(player, 'foodWilling')} />} label="Yes" />
+                                                <FormControlLabel value="No" control={<Radio size="small" disabled={isLockedField(player, 'foodWilling')} />} label="No" />
                                             </RadioGroup>
+                                            {errors.players[index]?.foodWilling && (
+                                                <FormHelperText>{errors.players[index].foodWilling}</FormHelperText>
+                                            )}
                                         </FormControl>
                                     </Box>
                                 </Box>
+
+                                {/* Per-player Meal Schedule Table (Arrival Date to Departure Date) */}
+                                {(() => {
+                                    const isMealLocked = isLockedField(player, 'foodWilling');
+                                    const effArrival = player.isExisting && player.arrivalDate ? player.arrivalDate : commonPlayerDetails.arrivalDate;
+                                    const effDeparture = player.isExisting && player.departureDate ? player.departureDate : commonPlayerDetails.departureDate;
+                                    const hasTravelReady = isMealLocked
+                                        ? Boolean(effArrival && effDeparture && effDeparture >= effArrival)
+                                        : Boolean(
+                                            commonPlayerDetails.transportMode &&
+                                            ((commonPlayerDetails.transportMode !== 'Train' && commonPlayerDetails.transportMode !== 'Flight') || commonPlayerDetails.transportNumber?.trim()) &&
+                                            commonPlayerDetails.arrivalTime &&
+                                            effArrival &&
+                                            effDeparture &&
+                                            effDeparture >= effArrival
+                                        );
+
+                                    if (player.foodWilling !== 'Yes' || !player.mobileNo?.trim()) return null;
+
+                                    if (!hasTravelReady) {
+                                        return (
+                                            <Box sx={{ mt: 2, p: 1.5, borderRadius: 2, bgcolor: '#fffbeb', border: '1px solid #fde68a' }}>
+                                                <Typography variant="caption" sx={{ color: '#92400e', fontWeight: 600 }}>
+                                                    Fill Travel &amp; Accommodation details above (Transport, Arrival Date/Time, and Departure Date) to view and customize the meal schedule.
+                                                </Typography>
+                                            </Box>
+                                        );
+                                    }
+
+                                    const mealRows = (Array.isArray(player.mealPlan) && player.mealPlan.length > 0)
+                                        ? player.mealPlan
+                                        : getResolvedMealPlan(player, effArrival, effDeparture);
+
+                                    if (mealRows.length === 0) return null;
+
+                                    const totalMealAmount = Number(player.mealTotalAmount) ||
+                                        mealRows.reduce((acc, r) => acc + (typeof r.amount === 'number' ? r.amount : 0), 0);
+
+                                    return (
+                                        <Box sx={{ mt: 2 }}>
+                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 1 }}>
+                                                <RestaurantIcon sx={{ fontSize: 16, color: '#0b5299' }} />
+                                                <Typography variant="caption" sx={{ fontWeight: 700, color: '#0b5299', fontSize: '12px' }}>
+                                                    Meal Schedule ({formatDateDDMMYYYY(effArrival)} to {formatDateDDMMYYYY(effDeparture)})
+                                                </Typography>
+                                            </Box>
+                                            <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 2, borderColor: '#cbd5e1', overflowX: 'auto' }}>
+                                                <Table size="small">
+                                                    <TableHead sx={{ bgcolor: '#f8fafc' }}>
+                                                        <TableRow>
+                                                            <TableCell sx={{ fontWeight: 700, color: '#334155', fontSize: '12px' }}>Date</TableCell>
+                                                            <TableCell align="center" sx={{ fontWeight: 700, color: '#334155', fontSize: '12px' }}>Breakfast (₹50)</TableCell>
+                                                            <TableCell align="center" sx={{ fontWeight: 700, color: '#334155', fontSize: '12px' }}>Lunch (₹100)</TableCell>
+                                                            <TableCell align="center" sx={{ fontWeight: 700, color: '#334155', fontSize: '12px' }}>Dinner (₹100)</TableCell>
+                                                            <TableCell align="right" sx={{ fontWeight: 700, color: '#334155', fontSize: '12px' }}>Amount</TableCell>
+                                                        </TableRow>
+                                                    </TableHead>
+                                                    <TableBody>
+                                                        {mealRows.map((row) => (
+                                                            <TableRow key={row.date} hover>
+                                                                <TableCell sx={{ fontWeight: 600, color: '#0f172a', fontSize: '12.5px', whiteSpace: 'nowrap' }}>
+                                                                    {formatDateDDMMYYYY(row.date)}
+                                                                </TableCell>
+                                                                <TableCell align="center" sx={{ py: 0.25 }}>
+                                                                    <Checkbox
+                                                                        size="small"
+                                                                        checked={row.breakfast !== false}
+                                                                        disabled={isMealLocked}
+                                                                        onChange={() => handlePlayerMealToggle(index, row.date, 'breakfast')}
+                                                                        sx={{ color: '#0b5299', '&.Mui-checked': { color: '#0b5299' } }}
+                                                                    />
+                                                                </TableCell>
+                                                                <TableCell align="center" sx={{ py: 0.25 }}>
+                                                                    <Checkbox
+                                                                        size="small"
+                                                                        checked={row.lunch !== false}
+                                                                        disabled={isMealLocked}
+                                                                        onChange={() => handlePlayerMealToggle(index, row.date, 'lunch')}
+                                                                        sx={{ color: '#0b5299', '&.Mui-checked': { color: '#0b5299' } }}
+                                                                    />
+                                                                </TableCell>
+                                                                <TableCell align="center" sx={{ py: 0.25 }}>
+                                                                    <Checkbox
+                                                                        size="small"
+                                                                        checked={row.dinner !== false}
+                                                                        disabled={isMealLocked}
+                                                                        onChange={() => handlePlayerMealToggle(index, row.date, 'dinner')}
+                                                                        sx={{ color: '#0b5299', '&.Mui-checked': { color: '#0b5299' } }}
+                                                                    />
+                                                                </TableCell>
+                                                                <TableCell align="right" sx={{ fontWeight: 700, color: '#0f172a', fontSize: '12.5px', whiteSpace: 'nowrap' }}>
+                                                                    ₹{typeof row.amount === 'number' ? row.amount : 0}
+                                                                </TableCell>
+                                                            </TableRow>
+                                                        ))}
+                                                    </TableBody>
+                                                </Table>
+                                            </TableContainer>
+                                            <Box sx={{
+                                                mt: 1,
+                                                px: 2,
+                                                py: 1,
+                                                borderRadius: 2,
+                                                bgcolor: '#eff6ff',
+                                                border: '1px solid #bfdbfe',
+                                                display: 'flex',
+                                                justifyContent: 'space-between',
+                                                alignItems: 'center'
+                                            }}>
+                                                <Typography sx={{ fontWeight: 700, color: '#1e3a8a', fontSize: '13px' }}>
+                                                    Total Meal Amount ({mealRows.length} Day{mealRows.length === 1 ? '' : 's'})
+                                                </Typography>
+                                                <Typography sx={{ fontWeight: 800, color: '#0b5299', fontSize: '15px' }}>
+                                                    ₹{totalMealAmount.toLocaleString('en-IN')}
+                                                </Typography>
+                                            </Box>
+                                            {!isMealLocked && (
+                                                <Box sx={{ display: 'flex', justifyContent: 'center', mt: 2 }}>
+                                                    <Button
+                                                        type="button"
+                                                        variant="contained"
+                                                        startIcon={<PaymentsIcon />}
+                                                        onClick={openPaymentModeModal}
+                                                        disabled={submitting}
+                                                        sx={{
+                                                            bgcolor: '#0b5299',
+                                                            '&:hover': { bgcolor: '#083d73' },
+                                                            px: 3.5,
+                                                            py: 1,
+                                                            borderRadius: 2.5,
+                                                            textTransform: 'none',
+                                                            fontWeight: 700,
+                                                            fontSize: '14px',
+                                                            boxShadow: '0 4px 14px rgba(11,82,153,0.28)'
+                                                        }}
+                                                    >
+                                                        Pay &amp; Submit
+                                                    </Button>
+                                                </Box>
+                                            )}
+                                        </Box>
+                                    );
+                                })()}
                             </Box>
                         ))}
 
@@ -1694,7 +2316,11 @@ const Registration = () => {
                         disabled={submitting}
                         sx={{ opacity: submitting ? 0.7 : 1, cursor: submitting ? 'not-allowed' : 'pointer' }}
                     >
-                        {submitting ? 'Submitting...' : (isExistingUniversity ? 'Submit New Participants' : 'Submit Registration')}
+                        {submitting
+                            ? 'Submitting...'
+                            : hasPendingMealOptIn
+                                ? 'Pay & Submit'
+                                : (isExistingUniversity ? 'Submit New Participants' : 'Submit Registration')}
                     </Box>
                     </>
                     )}
@@ -1702,20 +2328,248 @@ const Registration = () => {
                 </AnimatedCard>
             </Box>
 
-            {/* Registration Success Popup Modal */}
+            {/* Payment Mode Selection, Offline & Online Payment Modal */}
             <Dialog
-                open={successModal.open}
-                onClose={() => { }}
-                maxWidth="sm"
-                fullWidth
+                open={paymentModal.open}
+                disableEnforceFocus
+                onClose={() => {
+                    if (!submitting && !onlinePaying) {
+                        setPaymentModal(prev => ({ ...prev, open: false }));
+                    }
+                }}
+                maxWidth="xs"
                 slotProps={{
                     paper: {
                         sx: {
                             borderRadius: { xs: 3, sm: 4 },
-                            m: { xs: '8px !important', sm: '32px' },
-                            width: { xs: 'calc(100% - 16px) !important', sm: '100%' },
-                            maxWidth: { xs: 'calc(100% - 16px) !important', sm: '500px' },
-                            p: { xs: 1, sm: 2 },
+                            m: { xs: 2, sm: 3 },
+                            width: 'calc(100% - 32px) !important',
+                            maxWidth: '420px !important',
+                            p: { xs: 1, sm: 1.5 },
+                            boxShadow: '0 20px 60px rgba(0,0,0,0.25)',
+                            textAlign: 'center',
+                            position: 'relative'
+                        }
+                    }
+                }}
+            >
+                <IconButton
+                    size="small"
+                    aria-label="Close"
+                    disabled={submitting || onlinePaying}
+                    onClick={() => setPaymentModal(prev => ({ ...prev, open: false }))}
+                    sx={{ position: 'absolute', right: 10, top: 10, color: '#64748b' }}
+                >
+                    <CloseIcon fontSize="small" />
+                </IconButton>
+
+                <DialogContent sx={{ p: { xs: 2, sm: 2.5 }, pt: { xs: 2.5, sm: 3 } }}>
+                    <Box sx={{
+                        width: 56,
+                        height: 56,
+                        borderRadius: '50%',
+                        bgcolor: '#eff6ff',
+                        color: '#0b5299',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        mx: 'auto',
+                        mb: 1.5
+                    }}>
+                        {paymentModal.step === 'offline' ? (
+                            <StorefrontIcon sx={{ fontSize: 30 }} />
+                        ) : paymentModal.step === 'online' ? (
+                            <CreditCardIcon sx={{ fontSize: 30 }} />
+                        ) : (
+                            <PaymentsIcon sx={{ fontSize: 30 }} />
+                        )}
+                    </Box>
+
+                    {paymentModal.step === 'select' && (
+                        <>
+                            <Typography variant="h6" fontWeight={700} sx={{ color: '#0f172a', mb: 0.5 }}>
+                                Select Payment Mode
+                            </Typography>
+                            <Typography variant="body2" sx={{ color: '#64748b', mb: 2 }}>
+                                Total Meal Amount{paymentModal.optedPlayersCount > 1 ? ` (${paymentModal.optedPlayersCount} Players)` : ''}:{' '}
+                                <Box component="span" sx={{ fontWeight: 800, color: '#0b5299' }}>
+                                    ₹{paymentModal.totalAmount.toLocaleString('en-IN')}
+                                </Box>
+                            </Typography>
+
+                            <Box sx={{ display: 'flex', gap: 1.5, justifyContent: 'center', mt: 1 }}>
+                                <Button
+                                    variant="contained"
+                                    startIcon={<StorefrontIcon />}
+                                    onClick={() => setPaymentModal(prev => ({ ...prev, step: 'offline' }))}
+                                    sx={{
+                                        flex: 1,
+                                        py: 1.2,
+                                        borderRadius: 2.5,
+                                        textTransform: 'none',
+                                        fontWeight: 700,
+                                        bgcolor: '#0b5299',
+                                        '&:hover': { bgcolor: '#083d73' }
+                                    }}
+                                >
+                                    Offline
+                                </Button>
+                                <Button
+                                    variant="outlined"
+                                    startIcon={<CreditCardIcon />}
+                                    onClick={() => setPaymentModal(prev => ({ ...prev, step: 'online' }))}
+                                    sx={{
+                                        flex: 1,
+                                        py: 1.2,
+                                        borderRadius: 2.5,
+                                        textTransform: 'none',
+                                        fontWeight: 700,
+                                        color: '#0b5299',
+                                        borderColor: '#0b5299',
+                                        '&:hover': { borderColor: '#083d73', bgcolor: '#eff6ff' }
+                                    }}
+                                >
+                                    Online
+                                </Button>
+                            </Box>
+                        </>
+                    )}
+
+                    {paymentModal.step === 'offline' && (
+                        <>
+                            <Typography variant="h6" fontWeight={700} sx={{ color: '#0f172a', mb: 1.5 }}>
+                                Offline Payment
+                            </Typography>
+                            <Box sx={{
+                                bgcolor: '#eff6ff',
+                                border: '1px solid #bfdbfe',
+                                borderRadius: 2.5,
+                                p: 2,
+                                mb: 2.5,
+                                textAlign: 'center'
+                            }}>
+                                <Typography variant="body2" sx={{ color: '#1e3a8a', fontWeight: 600, lineHeight: 1.6 }}>
+                                    After arriving at Aditya University, please pay ₹{paymentModal.totalAmount.toLocaleString('en-IN')} to the Meals Coordinator and collect your food token.
+                                </Typography>
+                            </Box>
+
+                            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
+                                <Button
+                                    variant="contained"
+                                    fullWidth
+                                    disabled={submitting}
+                                    onClick={() => executeSubmit('Offline')}
+                                    sx={{
+                                        py: 1.2,
+                                        borderRadius: 2.5,
+                                        textTransform: 'none',
+                                        fontWeight: 700,
+                                        fontSize: '15px',
+                                        bgcolor: '#0b5299',
+                                        '&:hover': { bgcolor: '#083d73' },
+                                        boxShadow: '0 4px 14px rgba(11,82,153,0.28)'
+                                    }}
+                                >
+                                    {submitting ? 'Submitting...' : 'Submit'}
+                                </Button>
+                                <Button
+                                    size="small"
+                                    startIcon={<ArrowBackIcon fontSize="small" />}
+                                    disabled={submitting}
+                                    onClick={() => setPaymentModal(prev => ({ ...prev, step: 'select' }))}
+                                    sx={{ textTransform: 'none', color: '#64748b', fontWeight: 600, mt: 0.5 }}
+                                >
+                                    Back
+                                </Button>
+                            </Box>
+                        </>
+                    )}
+
+                    {paymentModal.step === 'online' && (() => {
+                        const payableNow = getEffectivePayableAmount(paymentModal.totalAmount);
+                        const isBusy = onlinePaying || submitting;
+                        return (
+                            <>
+                                <Typography variant="h6" fontWeight={700} sx={{ color: '#0f172a', mb: 1.5 }}>
+                                    Online Payment
+                                </Typography>
+                                <Box sx={{
+                                    bgcolor: '#eff6ff',
+                                    border: '1px solid #bfdbfe',
+                                    borderRadius: 2.5,
+                                    p: 2,
+                                    mb: 2.5,
+                                    textAlign: 'center'
+                                }}>
+                                    <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, display: 'block', mb: 0.5 }}>
+                                        Payable Amount{paymentModal.optedPlayersCount > 1 ? ` (${paymentModal.optedPlayersCount} Players)` : ''}
+                                    </Typography>
+                                    <Typography variant="h4" sx={{ fontWeight: 800, color: '#0b5299', mb: 0.75 }}>
+                                        ₹{payableNow.toLocaleString('en-IN')}
+                                    </Typography>
+                                    {IS_PAYMENT_TESTING && paymentModal.totalAmount > 0 ? (
+                                        <Typography variant="caption" sx={{ color: '#b45309', fontWeight: 700, display: 'block', bgcolor: '#fef3c7', px: 1.25, py: 0.5, borderRadius: 1.5 }}>
+                                            Testing Mode Active: Only ₹1 will be charged (Actual Total: ₹{paymentModal.totalAmount.toLocaleString('en-IN')})
+                                        </Typography>
+                                    ) : (
+                                        <Typography variant="caption" sx={{ color: '#1e3a8a', fontWeight: 500, display: 'block' }}>
+                                            Complete your secure Razorpay payment to submit registration and confirm your meal tokens.
+                                        </Typography>
+                                    )}
+                                </Box>
+
+                                <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
+                                    <Button
+                                        variant="contained"
+                                        fullWidth
+                                        disabled={isBusy}
+                                        onClick={handleOnlinePayAndSubmit}
+                                        sx={{
+                                            py: 1.2,
+                                            borderRadius: 2.5,
+                                            textTransform: 'none',
+                                            fontWeight: 700,
+                                            fontSize: '15px',
+                                            bgcolor: '#0b5299',
+                                            '&:hover': { bgcolor: '#083d73' },
+                                            boxShadow: '0 4px 14px rgba(11,82,153,0.28)'
+                                        }}
+                                    >
+                                        {onlinePaying
+                                            ? 'Processing Payment...'
+                                            : submitting
+                                                ? 'Submitting...'
+                                                : `Pay ₹${payableNow.toLocaleString('en-IN')} & Submit`}
+                                    </Button>
+                                    <Button
+                                        size="small"
+                                        startIcon={<ArrowBackIcon fontSize="small" />}
+                                        disabled={isBusy}
+                                        onClick={() => setPaymentModal(prev => ({ ...prev, step: 'select' }))}
+                                        sx={{ textTransform: 'none', color: '#64748b', fontWeight: 600, mt: 0.5 }}
+                                    >
+                                        Back
+                                    </Button>
+                                </Box>
+                            </>
+                        );
+                    })()}
+                </DialogContent>
+            </Dialog>
+
+            {/* Registration Success Popup Modal */}
+            <Dialog
+                open={successModal.open}
+                onClose={() => { }}
+                maxWidth="xs"
+                slotProps={{
+                    paper: {
+                        sx: {
+                            borderRadius: { xs: 3, sm: 4 },
+                            m: { xs: 2, sm: 3 },
+                            width: 'calc(100% - 32px) !important',
+                            maxWidth: '440px !important',
+                            p: { xs: 1, sm: 1.5 },
                             boxShadow: '0 20px 60px rgba(0,0,0,0.25)',
                             textAlign: 'center',
                             position: 'relative'
@@ -1756,83 +2610,87 @@ const Registration = () => {
                         )}
                     </Typography>
 
-                    {/* Example Credentials Card (Only if new accounts were created) */}
-                    {successModal.accountsCreated > 0 && successModal.sampleCredentials.mobile ? (
-                        <Box sx={{
-                            bgcolor: '#f8fafc',
-                            border: '1.5px solid #e2e8f0',
-                            borderRadius: 2.5,
-                            p: { xs: '8px !important', sm: 2.5 },
-                            mb: { xs: '8px !important', sm: 2 },
-                            textAlign: 'left'
-                        }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: { xs: 0.75, sm: 1.5 } }}>
-                                <Typography variant="subtitle2" fontWeight="700" sx={{ color: '#0b5299', textTransform: 'uppercase', letterSpacing: 0.8, fontSize: { xs: '11px', sm: '12px' } }}>
-                                    New Participant Login Credentials
-                                </Typography>
-                                {successModal.sampleCredentials.name && (
-                                    <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600, fontSize: { xs: '11px', sm: '12px' } }}>
-                                        ({successModal.sampleCredentials.name})
-                                    </Typography>
-                                )}
-                            </Box>
-
-                            {/* Username / Mobile */}
-                            <Box sx={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                bgcolor: '#fff',
-                                border: '1px solid #cbd5e1',
-                                borderRadius: 2,
-                                p: { xs: '8px !important', sm: '8px 16px' },
-                                mb: { xs: '8px !important', sm: 1.5 }
-                            }}>
-                                <Box>
-                                    <Typography variant="caption" sx={{ color: '#64748b', display: 'block', fontSize: '10.5px', fontWeight: 500 }}>
-                                        Username (Mobile No)
-                                    </Typography>
-                                    <Typography variant="body1" fontWeight="700" sx={{ color: '#0f172a', letterSpacing: 0.5, fontSize: { xs: '14px', sm: '16px' } }}>
-                                        {successModal.sampleCredentials.mobile || '—'}
-                                    </Typography>
-                                </Box>
-                                <IconButton
-                                    size="small"
-                                    onClick={() => handleCopy(successModal.sampleCredentials.mobile, 'Username')}
-                                    title="Copy Username"
-                                    sx={{ color: copiedField === 'Username' ? '#16a34a' : '#64748b', p: 0.5 }}
+                    {/* Registered Login Credentials (shown for every participant who entered a mobile number) */}
+                    {Array.isArray(successModal.createdCredentials) && successModal.createdCredentials.length > 0 ? (
+                        <Box sx={{ maxHeight: 280, overflowY: 'auto', mb: { xs: '8px !important', sm: 2 }, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                            {successModal.createdCredentials.map((cred, idx) => (
+                                <Box
+                                    key={`${cred.mobile}-${idx}`}
+                                    sx={{
+                                        bgcolor: '#f8fafc',
+                                        border: '1.5px solid #e2e8f0',
+                                        borderRadius: 2.5,
+                                        p: { xs: '8px !important', sm: 2 },
+                                        textAlign: 'left'
+                                    }}
                                 >
-                                    <ContentCopyIcon sx={{ fontSize: { xs: 18, sm: 20 } }} />
-                                </IconButton>
-                            </Box>
+                                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: { xs: 0.75, sm: 1.2 }, gap: 1, flexWrap: 'wrap' }}>
+                                        <Typography variant="subtitle2" fontWeight="700" sx={{ color: '#0b5299', textTransform: 'uppercase', letterSpacing: 0.8, fontSize: { xs: '11px', sm: '12px' } }}>
+                                            Login Credentials {successModal.createdCredentials.length > 1 ? `#${idx + 1}` : ''}
+                                        </Typography>
+                                        <Typography variant="caption" sx={{ color: '#334155', fontWeight: 700, fontSize: { xs: '11px', sm: '12px' } }}>
+                                            {cred.name || 'Participant'} ({cred.role === 'coach' ? 'Coach' : 'Player'})
+                                        </Typography>
+                                    </Box>
 
-                            {/* Password */}
-                            <Box sx={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                bgcolor: '#fff',
-                                border: '1px solid #cbd5e1',
-                                borderRadius: 2,
-                                p: { xs: '8px !important', sm: '8px 16px' }
-                            }}>
-                                <Box>
-                                    <Typography variant="caption" sx={{ color: '#64748b', display: 'block', fontSize: '10.5px', fontWeight: 500 }}>
-                                        Default Password
-                                    </Typography>
-                                    <Typography variant="body1" fontWeight="700" sx={{ color: '#0b5299', letterSpacing: 0.5, fontSize: { xs: '14px', sm: '16px' } }}>
-                                        {successModal.sampleCredentials.password}
-                                    </Typography>
+                                    {/* Username / Mobile */}
+                                    <Box sx={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        bgcolor: '#fff',
+                                        border: '1px solid #cbd5e1',
+                                        borderRadius: 2,
+                                        p: { xs: '8px !important', sm: '8px 16px' },
+                                        mb: { xs: '8px !important', sm: 1 }
+                                    }}>
+                                        <Box>
+                                            <Typography variant="caption" sx={{ color: '#64748b', display: 'block', fontSize: '10.5px', fontWeight: 500 }}>
+                                                Username (Mobile No)
+                                            </Typography>
+                                            <Typography variant="body1" fontWeight="700" sx={{ color: '#0f172a', letterSpacing: 0.5, fontSize: { xs: '14px', sm: '16px' } }}>
+                                                {cred.mobile || '—'}
+                                            </Typography>
+                                        </Box>
+                                        <IconButton
+                                            size="small"
+                                            onClick={() => handleCopy(cred.mobile, `Username-${idx}`)}
+                                            title="Copy Username"
+                                            sx={{ color: copiedField === `Username-${idx}` ? '#16a34a' : '#64748b', p: 0.5 }}
+                                        >
+                                            <ContentCopyIcon sx={{ fontSize: { xs: 18, sm: 20 } }} />
+                                        </IconButton>
+                                    </Box>
+
+                                    {/* Password */}
+                                    <Box sx={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        bgcolor: '#fff',
+                                        border: '1px solid #cbd5e1',
+                                        borderRadius: 2,
+                                        p: { xs: '8px !important', sm: '8px 16px' }
+                                    }}>
+                                        <Box>
+                                            <Typography variant="caption" sx={{ color: '#64748b', display: 'block', fontSize: '10.5px', fontWeight: 500 }}>
+                                                Default Password
+                                            </Typography>
+                                            <Typography variant="body1" fontWeight="700" sx={{ color: '#0b5299', letterSpacing: 0.5, fontSize: { xs: '14px', sm: '16px' } }}>
+                                                {cred.password}
+                                            </Typography>
+                                        </Box>
+                                        <IconButton
+                                            size="small"
+                                            onClick={() => handleCopy(cred.password, `Password-${idx}`)}
+                                            title="Copy Password"
+                                            sx={{ color: copiedField === `Password-${idx}` ? '#16a34a' : '#64748b', p: 0.5 }}
+                                        >
+                                            <ContentCopyIcon sx={{ fontSize: { xs: 18, sm: 20 } }} />
+                                        </IconButton>
+                                    </Box>
                                 </Box>
-                                <IconButton
-                                    size="small"
-                                    onClick={() => handleCopy(successModal.sampleCredentials.password, 'Password')}
-                                    title="Copy Password"
-                                    sx={{ color: copiedField === 'Password' ? '#16a34a' : '#64748b', p: 0.5 }}
-                                >
-                                    <ContentCopyIcon sx={{ fontSize: { xs: 18, sm: 20 } }} />
-                                </IconButton>
-                            </Box>
+                            ))}
                         </Box>
                     ) : (
                         <Box sx={{
@@ -1844,37 +2702,44 @@ const Registration = () => {
                             textAlign: 'left'
                         }}>
                             <Typography variant="body2" sx={{ color: '#334155', fontWeight: 600, fontSize: { xs: '12px', sm: '14px' } }}>
-                                Existing members retain their previous login credentials.
+                                Details saved. Login credentials are generated for participants who provide a Mobile Number.
                             </Typography>
                         </Box>
                     )}
 
-                    {/* Notice for newly added members */}
+                    {/* Password change notice & link */}
                     <Box sx={{
                         bgcolor: '#eff6ff',
                         border: '1px solid #bfdbfe',
                         borderRadius: 2.5,
-                        p: { xs: '8px !important', sm: 2 },
+                        p: { xs: '10px !important', sm: 2 },
                         mb: { xs: '8px !important', sm: 1.5 },
-                        textAlign: 'left'
+                        textAlign: 'center'
                     }}>
-                        <Typography variant="body2" sx={{ color: '#1e3a8a', fontWeight: 700, mb: 0.5, fontSize: { xs: '12px', sm: '13px' } }}>
-                            {successModal.isExistingUniversity ? 'New Members Added:' : 'Accounts Created for All Members:'}
+                        <Typography variant="body2" sx={{ color: '#1e3a8a', fontWeight: 500, mb: 0.75, fontSize: { xs: '12px', sm: '13px' } }}>
+                            You can change your default password anytime if you wish.
                         </Typography>
-                        <Typography variant="caption" sx={{ color: '#1e40af', lineHeight: 1.5, display: 'block', mb: 0.4, fontSize: { xs: '11px', sm: '12px' } }}>
-                            {successModal.isExistingUniversity ? (
-                                <>
-                                    • Successfully appended <b>{successModal.newPlayersAdded} new player(s)</b> and <b>{successModal.newCoachesAdded} new coach/manager(s)</b> to {successModal.universityName}.
-                                </>
-                            ) : (
-                                <>
-                                    • User accounts have been created for all <b>{successModal.totalPlayers} Players</b> and <b>{successModal.totalCoaches} Coaches/Managers</b>.
-                                </>
-                            )}
-                        </Typography>
-                        <Typography variant="caption" sx={{ color: '#1e40af', lineHeight: 1.5, display: 'block', fontSize: { xs: '11px', sm: '12px' } }}>
-                            • Every new participant can log in using their own <b>Registered Mobile Number</b> and default password <b>{successModal.sampleCredentials.password}</b>.
-                        </Typography>
+                        <Box
+                            component="button"
+                            type="button"
+                            onClick={() => {
+                                setSuccessModal(prev => ({ ...prev, open: false }));
+                                navigate('/forgot-password');
+                            }}
+                            sx={{
+                                background: 'none',
+                                border: 'none',
+                                p: 0,
+                                color: '#0b5299',
+                                fontWeight: 700,
+                                fontSize: { xs: '12.5px', sm: '13.5px' },
+                                textDecoration: 'underline',
+                                cursor: 'pointer',
+                                '&:hover': { color: '#083d73' }
+                            }}
+                        >
+                            Change Password
+                        </Box>
                     </Box>
                 </DialogContent>
 

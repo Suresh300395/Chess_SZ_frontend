@@ -30,7 +30,6 @@ import {
     Divider,
     Grid
 } from '@mui/material';
-import CustomTabs from '../Common/Tabs';
 import PaymentsIcon from '@mui/icons-material/Payments';
 import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
@@ -56,29 +55,22 @@ import { AnimatedCard, AnimatedText } from '../animations';
 const CautionDeposite = () => {
     const [searchParams] = useSearchParams();
     const urlSearch = searchParams.get('search') || '';
-    const urlTab = searchParams.get('tab') || 'team';
 
     const [registrations, setRegistrations] = useState([]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState(urlSearch);
     const [filterStatus, setFilterStatus] = useState('all'); // all, paid, pending, refunded
-    const [activeTab, setActiveTab] = useState(urlTab === 'coach' ? 'coach' : 'team'); // 'team' | 'coach'
 
     useEffect(() => {
         const s = searchParams.get('search');
         if (s !== null) {
             setSearchQuery(s);
         }
-        const t = searchParams.get('tab');
-        if (t === 'coach' || t === 'team') {
-            setActiveTab(t);
-        }
     }, [searchParams]);
 
     // Modal state for manual payment collection
     const [payModalOpen, setPayModalOpen] = useState(false);
-    const [selectedPayItem, setSelectedPayItem] = useState(null); // team item or coach item
-    const [payTargetType, setPayTargetType] = useState('team'); // 'team' | 'coach'
+    const [selectedPayItem, setSelectedPayItem] = useState(null);
     const [paidByPersonId, setPaidByPersonId] = useState('');
     const [paymentMode, setPaymentMode] = useState('Cash');
     const [depositAmount, setDepositAmount] = useState('2000');
@@ -139,7 +131,7 @@ const CautionDeposite = () => {
         };
     }, []);
 
-    // 1. Team / University Deposit List (Players only - Coaches are managed in separate Coaches tab)
+    // Team / University Deposit List (Caution deposit applies to Teams)
     const universityDepositList = useMemo(() => {
         return registrations.map(reg => {
             const allottedPlayers = (reg.players || []).filter(p => p.roomAllocation && p.roomAllocation.roomNumber);
@@ -167,38 +159,6 @@ const CautionDeposite = () => {
                 deposit
             };
         });
-    }, [registrations]);
-
-    // 2. Coaches Deposit List (Each coach has separate caution deposit)
-    const coachDepositList = useMemo(() => {
-        const list = [];
-        registrations.forEach(reg => {
-            (reg.coaches || []).forEach(coach => {
-                const hasRoom = !!(coach.roomAllocation && coach.roomAllocation.roomNumber);
-                const deposit = coach.cautionDeposit || {
-                    paid: false,
-                    amount: 0,
-                    refundStatus: 'N/A'
-                };
-
-                list.push({
-                    coachId: coach._id,
-                    coachName: coach.name,
-                    coachRole: coach.role || 'Coach',
-                    coachPhone: coach.mobileNo || coach.phone || 'N/A',
-                    gender: coach.gender,
-                    registrationId: reg._id,
-                    universityName: reg.universityName,
-                    universityContact: reg.universityContact,
-                    hasRoom,
-                    roomNumber: coach.roomAllocation?.roomNumber,
-                    building: coach.roomAllocation?.building,
-                    floor: coach.roomAllocation?.floor,
-                    deposit
-                });
-            });
-        });
-        return list;
     }, [registrations]);
 
     // Team KPI Metrics
@@ -230,36 +190,7 @@ const CautionDeposite = () => {
         };
     }, [universityDepositList]);
 
-    // Coach KPI Metrics
-    const coachKpiMetrics = useMemo(() => {
-        let totalCollected = 0;
-        let paidCount = 0;
-        let pendingCount = 0;
-        let refundedCount = 0;
-
-        coachDepositList.forEach(item => {
-            if (item.deposit.paid) {
-                if (item.deposit.refundStatus === 'Refunded') {
-                    refundedCount++;
-                } else {
-                    paidCount++;
-                    totalCollected += (item.deposit.amount || 2000);
-                }
-            } else if (item.hasRoom) {
-                pendingCount++;
-            }
-        });
-
-        return {
-            totalCollected,
-            paidCount,
-            pendingCount,
-            refundedCount,
-            totalWithRooms: coachDepositList.filter(c => c.hasRoom).length
-        };
-    }, [coachDepositList]);
-
-    const activeKpi = activeTab === 'team' ? teamKpiMetrics : coachKpiMetrics;
+    const activeKpi = teamKpiMetrics;
 
     // Filtered Team list
     const filteredTeamList = useMemo(() => {
@@ -279,44 +210,14 @@ const CautionDeposite = () => {
         });
     }, [universityDepositList, searchQuery, filterStatus]);
 
-    // Filtered Coach list
-    const filteredCoachList = useMemo(() => {
-        return coachDepositList.filter(item => {
-            const query = searchQuery.toLowerCase();
-            const matchesQuery = item.coachName.toLowerCase().includes(query) ||
-                item.universityName.toLowerCase().includes(query) ||
-                (item.coachPhone && item.coachPhone.includes(query)) ||
-                (item.deposit.receiptNo && item.deposit.receiptNo.toLowerCase().includes(query));
-
-            if (!matchesQuery) return false;
-
-            if (filterStatus === 'paid') return item.deposit.paid && item.deposit.refundStatus !== 'Refunded';
-            if (filterStatus === 'pending') return !item.deposit.paid && item.hasRoom;
-            if (filterStatus === 'refunded') return item.deposit.refundStatus === 'Refunded';
-
-            return true;
-        });
-    }, [coachDepositList, searchQuery, filterStatus]);
-
     // Open Pay Modal for Team
     const handleOpenTeamPayModal = (item) => {
         setSelectedPayItem(item);
-        setPayTargetType('team');
         if (item.allottedMembers.length > 0) {
             setPaidByPersonId(item.allottedMembers[0]._id || item.allottedMembers[0].id);
         } else {
             setPaidByPersonId('');
         }
-        setPaymentMode('Cash');
-        setDepositAmount('2000');
-        setPayModalOpen(true);
-    };
-
-    // Open Pay Modal for Coach
-    const handleOpenCoachPayModal = (coachItem) => {
-        setSelectedPayItem(coachItem);
-        setPayTargetType('coach');
-        setPaidByPersonId(coachItem.coachId);
         setPaymentMode('Cash');
         setDepositAmount('2000');
         setPayModalOpen(true);
@@ -332,73 +233,43 @@ const CautionDeposite = () => {
             return;
         }
 
+        if (!paidByPersonId) {
+            toast.error('Please select the member who paid in the "Paid by" dropdown');
+            return;
+        }
+
+        const payingMember = selectedPayItem.allottedMembers.find(m => (m._id || m.id) === paidByPersonId);
+        if (!payingMember) {
+            toast.error('Selected member not found among room-allotted members');
+            return;
+        }
+
         setSubmitting(true);
         try {
-            if (payTargetType === 'coach') {
-                const payload = {
-                    registrationId: selectedPayItem.registrationId,
-                    universityName: selectedPayItem.universityName,
-                    coachId: selectedPayItem.coachId,
-                    paidBy: {
-                        personId: selectedPayItem.coachId,
-                        name: selectedPayItem.coachName,
-                        role: selectedPayItem.coachRole || 'Coach',
-                        phone: selectedPayItem.coachPhone || '',
-                        roomNumber: selectedPayItem.roomNumber || ''
-                    },
-                    amount: amtToPay,
-                    paymentMode: paymentMode || 'Cash',
-                    notes: 'Coach caution deposit manual collection'
-                };
+            const payload = {
+                registrationId: selectedPayItem.registrationId,
+                universityName: selectedPayItem.universityName,
+                paidBy: {
+                    personId: payingMember._id || payingMember.id,
+                    name: payingMember.name,
+                    role: payingMember.role,
+                    phone: payingMember.phone,
+                    roomNumber: payingMember.roomAllocation?.roomNumber || ''
+                },
+                amount: amtToPay,
+                paymentMode: paymentMode || 'Cash',
+                notes: 'Manual cash collected at hostel desk'
+            };
 
-                const res = await registrationAPI.payCautionDeposit(payload);
-                const data = await res.json();
-                if (res.ok) {
-                    toast.success(`Coach caution deposit of ₹${amtToPay.toLocaleString('en-IN')} recorded for Coach ${selectedPayItem.coachName}!`);
-                    setPayModalOpen(false);
-                    await fetchRegistrations();
-                } else {
-                    toast.error(data.message || 'Failed to record coach caution deposit');
-                }
+            const res = await registrationAPI.payCautionDeposit(payload);
+            const data = await res.json();
+
+            if (res.ok) {
+                toast.success(`Caution deposit of ₹${amtToPay.toLocaleString('en-IN')} recorded from ${payingMember.name} (${selectedPayItem.universityName})!`);
+                setPayModalOpen(false);
+                await fetchRegistrations();
             } else {
-                if (!paidByPersonId) {
-                    toast.error('Please select the member who paid in the "Paid by" dropdown');
-                    setSubmitting(false);
-                    return;
-                }
-
-                const payingMember = selectedPayItem.allottedMembers.find(m => (m._id || m.id) === paidByPersonId);
-                if (!payingMember) {
-                    toast.error('Selected member not found among room-allotted members');
-                    setSubmitting(false);
-                    return;
-                }
-
-                const payload = {
-                    registrationId: selectedPayItem.registrationId,
-                    universityName: selectedPayItem.universityName,
-                    paidBy: {
-                        personId: payingMember._id || payingMember.id,
-                        name: payingMember.name,
-                        role: payingMember.role,
-                        phone: payingMember.phone,
-                        roomNumber: payingMember.roomAllocation?.roomNumber || ''
-                    },
-                    amount: amtToPay,
-                    paymentMode: paymentMode || 'Cash',
-                    notes: 'Manual cash collected at hostel desk'
-                };
-
-                const res = await registrationAPI.payCautionDeposit(payload);
-                const data = await res.json();
-
-                if (res.ok) {
-                    toast.success(`Caution deposit of ₹${amtToPay.toLocaleString('en-IN')} recorded from ${payingMember.name} (${selectedPayItem.universityName})!`);
-                    setPayModalOpen(false);
-                    await fetchRegistrations();
-                } else {
-                    toast.error(data.message || 'Failed to record caution deposit');
-                }
+                toast.error(data.message || 'Failed to record caution deposit');
             }
         } catch (err) {
             console.error(err);
@@ -409,17 +280,14 @@ const CautionDeposite = () => {
     };
 
     // Initiate Refund: Sends OTP to the payer before opening verification dialog
-    const handleInitiateRefund = async (item, isCoach = false) => {
-        const stillOccupied = isCoach
-            ? item.hasRoom
-            : (item.allottedMembers && item.allottedMembers.length > 0);
+    const handleInitiateRefund = async (item) => {
+        const stillOccupied = item.allottedMembers && item.allottedMembers.length > 0;
         if (stillOccupied) {
-            toast.error('Cannot refund: All rooms must be vacated before initiating caution deposit refund.');
+            toast.error('Cannot refund: All team rooms must be vacated before initiating caution deposit refund.');
             return;
         }
 
-        const itemData = { ...item, isCoach };
-        setItemToRefund(itemData);
+        setItemToRefund(item);
         setRefundOtp('');
         setOtpInfo(null);
         setRefundDialogOpen(true);
@@ -430,9 +298,6 @@ const CautionDeposite = () => {
                 registrationId: item.registrationId,
                 universityName: item.universityName
             };
-            if (isCoach) {
-                payload.coachId = item.coachId;
-            }
 
             const res = await registrationAPI.sendCautionDepositRefundOtp(payload);
             const data = await res.json();
@@ -460,9 +325,6 @@ const CautionDeposite = () => {
                 registrationId: itemToRefund.registrationId,
                 universityName: itemToRefund.universityName
             };
-            if (itemToRefund.isCoach) {
-                payload.coachId = itemToRefund.coachId;
-            }
 
             const res = await registrationAPI.sendCautionDepositRefundOtp(payload);
             const data = await res.json();
@@ -485,9 +347,7 @@ const CautionDeposite = () => {
     // Verify OTP & Process Refund
     const handleProcessRefund = async () => {
         if (!itemToRefund) return;
-        const stillOccupied = itemToRefund.isCoach
-            ? itemToRefund.hasRoom
-            : (itemToRefund.allottedMembers && itemToRefund.allottedMembers.length > 0);
+        const stillOccupied = itemToRefund.allottedMembers && itemToRefund.allottedMembers.length > 0;
         if (stillOccupied) {
             toast.error('Cannot refund: All rooms must be vacated before processing refund.');
             setRefundDialogOpen(false);
@@ -506,18 +366,11 @@ const CautionDeposite = () => {
                 universityName: itemToRefund.universityName,
                 otp: refundOtp.trim()
             };
-            if (itemToRefund.isCoach) {
-                payload.coachId = itemToRefund.coachId;
-            }
 
             const res = await registrationAPI.refundCautionDeposit(payload);
             const data = await res.json();
             if (res.ok) {
-                toast.success(
-                    itemToRefund.isCoach
-                        ? `Caution deposit refunded for Coach ${itemToRefund.coachName}!`
-                        : `Caution deposit refunded for ${itemToRefund.universityName}!`
-                );
+                toast.success(`Caution deposit refunded for ${itemToRefund.universityName}!`);
                 setRefundDialogOpen(false);
                 setItemToRefund(null);
                 setRefundOtp('');
@@ -535,23 +388,16 @@ const CautionDeposite = () => {
     };
 
     // Reset Deposit
-    const handleResetDeposit = async (item, isCoach = false) => {
+    const handleResetDeposit = async (item) => {
         try {
             const payload = {
                 registrationId: item.registrationId,
                 universityName: item.universityName
             };
-            if (isCoach) {
-                payload.coachId = item.coachId;
-            }
 
             const res = await registrationAPI.resetCautionDeposit(payload);
             if (res.ok) {
-                toast.info(
-                    isCoach
-                        ? `Caution deposit status reset for Coach ${item.coachName}`
-                        : `Caution deposit status reset for ${item.universityName}`
-                );
+                toast.info(`Caution deposit status reset for ${item.universityName}`);
                 await fetchRegistrations();
             } else {
                 toast.error('Failed to reset deposit');
@@ -586,15 +432,12 @@ const CautionDeposite = () => {
     };
 
     // Open Receipt
-    const handleOpenReceipt = (item, isCoach = false) => {
-        const primaryRoom = item.roomNumber || item.deposit?.paidBy?.roomNumber || (item.rooms && item.rooms.length > 0 ? (item.rooms[0]?.roomNumber || item.rooms[0]) : null);
+    const handleOpenReceipt = (item) => {
+        const primaryRoom = item.deposit?.paidBy?.roomNumber || (item.rooms && item.rooms.length > 0 ? (item.rooms[0]?.roomNumber || item.rooms[0]) : null);
         setReceiptData({
-            isCoach,
+            isCoach: false,
             universityName: item.universityName,
             deposit: item.deposit,
-            coachName: item.coachName,
-            coachRole: item.coachRole,
-            coachPhone: item.coachPhone,
             rooms: item.rooms,
             roomNumber: primaryRoom
         });
@@ -607,7 +450,7 @@ const CautionDeposite = () => {
     };
 
     return (
-        <Box sx={{ width: '100%', pb: 6 }}>
+        <Box sx={{ width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', pb: 6 }}>
             {/* Header */}
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, flexWrap: 'wrap', gap: 2 }}>
                 <AnimatedText direction="down" delay={0.03}>
@@ -615,10 +458,10 @@ const CautionDeposite = () => {
                         <PaymentsIcon sx={{ color: '#0b5299', fontSize: { xs: 32, md: 38 } }} />
                         <Box>
                             <Typography variant="h5" sx={{ color: '#0f172a', fontWeight: '800', fontSize: { xs: '1.3rem', md: '1.75rem' } }}>
-                                Caution Deposit Management
+                                Team Caution Deposit Management
                             </Typography>
                             <Typography sx={{ color: '#64748b', fontSize: '0.88rem' }}>
-                                Collect, track, and refund security deposits separately for Teams & Coaches
+                                Collect, track, and refund refundable security deposits for participating teams
                             </Typography>
                         </Box>
                     </Box>
@@ -635,39 +478,32 @@ const CautionDeposite = () => {
                 </Button>
             </Box>
 
-            {/* Navigation Tabs (Team vs Coaches) */}
-            <Box sx={{ mb: 3, display: 'flex', justifyContent: 'center' }}>
-                <CustomTabs
-                    tabs={[
-                        {
-                            label: `Team Caution Deposits (${universityDepositList.length})`,
-                            value: 'team',
-                            icon: <GroupsIcon sx={{ fontSize: 20 }} />
-                        },
-                        {
-                            label: `Coach Caution Deposits (${coachDepositList.length})`,
-                            value: 'coach',
-                            icon: <PersonIcon sx={{ fontSize: 20 }} />
-                        }
-                    ]}
-                    activeTab={activeTab}
-                    setActiveTab={(val) => {
-                        setActiveTab(val);
-                        setFilterStatus('all');
-                    }}
-                />
-            </Box>
-
-            {/* KPI Cards */}
-            <Box key={activeTab} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' }, gap: 2, mb: 3, width: '100%' }}>
+            {/* KPI Cards (Bootstrap breakpoints: 1 col xs, 2 cols sm/md, 4 cols lg/xl) */}
+            <Box
+                sx={{
+                    display: 'grid',
+                    gridTemplateColumns: {
+                        xs: 'minmax(0, 1fr)',
+                        sm: 'repeat(2, minmax(0, 1fr))',
+                        md: 'repeat(2, minmax(0, 1fr))',
+                        lg: 'repeat(4, minmax(0, 1fr))'
+                    },
+                    gap: { xs: 1.5, sm: 2, xl: 2.5 },
+                    mb: 3,
+                    width: '100%',
+                    maxWidth: '100%',
+                    minWidth: 0,
+                    boxSizing: 'border-box'
+                }}
+            >
                 {[
                     {
                         title: 'Total Collected (Cash)',
-                        count: `₹${activeKpi.totalCollected.toLocaleString('en-IN')}`,
-                        subtitle: `From ${activeKpi.paidCount} ${activeTab === 'team' ? 'universities' : 'coaches'}`,
+                        count: `₹${teamKpiMetrics.totalCollected.toLocaleString('en-IN')}`,
+                        subtitle: `From ${teamKpiMetrics.paidCount} universities`,
                         badge: 'Collected',
-                        icon: <PaymentsIcon sx={{ fontSize: 26, color: '#ffffff' }} />,
-                        bgIcon: <PaymentsIcon sx={{ fontSize: 90, color: '#059669' }} />,
+                        icon: <PaymentsIcon sx={{ fontSize: 24, color: '#ffffff' }} />,
+                        bgIcon: <PaymentsIcon sx={{ fontSize: 84, color: '#059669' }} />,
                         gradient: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
                         shadow: 'rgba(5, 150, 105, 0.22)',
                         bgGradient: 'linear-gradient(145deg, #ffffff 0%, #f6fdf9 100%)',
@@ -681,8 +517,8 @@ const CautionDeposite = () => {
                         count: activeKpi.paidCount,
                         subtitle: 'Active holding deposit',
                         badge: 'Paid',
-                        icon: <CheckCircleIcon sx={{ fontSize: 26, color: '#ffffff' }} />,
-                        bgIcon: <CheckCircleIcon sx={{ fontSize: 90, color: '#0b5299' }} />,
+                        icon: <CheckCircleIcon sx={{ fontSize: 24, color: '#ffffff' }} />,
+                        bgIcon: <CheckCircleIcon sx={{ fontSize: 84, color: '#0b5299' }} />,
                         gradient: 'linear-gradient(135deg, #0b5299 0%, #1e40af 100%)',
                         shadow: 'rgba(11, 82, 153, 0.22)',
                         bgGradient: 'linear-gradient(145deg, #ffffff 0%, #f0f7ff 100%)',
@@ -696,8 +532,8 @@ const CautionDeposite = () => {
                         count: activeKpi.pendingCount,
                         subtitle: 'Hostel room allotted, cash unpaid',
                         badge: 'Pending',
-                        icon: <HotelIcon sx={{ fontSize: 26, color: '#ffffff' }} />,
-                        bgIcon: <HotelIcon sx={{ fontSize: 90, color: '#d97706' }} />,
+                        icon: <HotelIcon sx={{ fontSize: 24, color: '#ffffff' }} />,
+                        bgIcon: <HotelIcon sx={{ fontSize: 84, color: '#d97706' }} />,
                         gradient: 'linear-gradient(135deg, #d97706 0%, #f59e0b 100%)',
                         shadow: 'rgba(217, 119, 6, 0.22)',
                         bgGradient: 'linear-gradient(145deg, #ffffff 0%, #fffbeb 100%)',
@@ -711,8 +547,8 @@ const CautionDeposite = () => {
                         count: activeKpi.refundedCount,
                         subtitle: 'Successfully returned',
                         badge: 'Refunded',
-                        icon: <ReceiptIcon sx={{ fontSize: 26, color: '#ffffff' }} />,
-                        bgIcon: <ReceiptIcon sx={{ fontSize: 90, color: '#6366f1' }} />,
+                        icon: <ReceiptIcon sx={{ fontSize: 24, color: '#ffffff' }} />,
+                        bgIcon: <ReceiptIcon sx={{ fontSize: 84, color: '#6366f1' }} />,
                         gradient: 'linear-gradient(135deg, #4f46e5 0%, #6366f1 100%)',
                         shadow: 'rgba(79, 70, 229, 0.22)',
                         bgGradient: 'linear-gradient(145deg, #ffffff 0%, #f5f3ff 100%)',
@@ -722,132 +558,147 @@ const CautionDeposite = () => {
                         badgeColor: '#4f46e5'
                     }
                 ].map((stat, index) => (
-                    <AnimatedCard key={index} style={{ height: '100%' }}>
+                    <AnimatedCard key={index} style={{ height: '100%', width: '100%', minWidth: 0 }}>
                         <Card
-                        sx={{
-                            position: 'relative',
-                            overflow: 'hidden',
-                            borderRadius: '16px',
-                            background: stat.bgGradient,
-                            border: `1px solid ${stat.borderColor}`,
-                            boxShadow: '0 2px 12px rgba(15, 23, 42, 0.04)',
-                            transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
-                            height: '100%',
-                            '&:hover': {
-                                transform: 'translateY(-3px)',
-                                boxShadow: '0 10px 24px rgba(15, 23, 42, 0.08)',
-                                borderColor: stat.hoverBorder
-                            }
-                        }}
-                    >
-                        {/* Corner Category Badge */}
-                        <Chip
-                            label={stat.badge}
-                            size="small"
                             sx={{
-                                position: 'absolute',
-                                top: 12,
-                                right: 12,
-                                bgcolor: stat.badgeBg,
-                                color: stat.badgeColor,
-                                fontWeight: 600,
-                                fontSize: '0.72rem',
-                                height: '22px',
-                                borderRadius: '6px',
-                                zIndex: 1
+                                position: 'relative',
+                                overflow: 'hidden',
+                                borderRadius: '16px',
+                                background: stat.bgGradient,
+                                border: `1px solid ${stat.borderColor}`,
+                                boxShadow: '0 2px 12px rgba(15, 23, 42, 0.04)',
+                                transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+                                height: '100%',
+                                width: '100%',
+                                minWidth: 0,
+                                p: '0 !important',
+                                boxSizing: 'border-box',
+                                '&:hover': {
+                                    transform: 'translateY(-3px)',
+                                    boxShadow: '0 10px 24px rgba(15, 23, 42, 0.08)',
+                                    borderColor: stat.hoverBorder
+                                }
                             }}
-                        />
+                        >
+                            {/* Subtle decorative watermark icon */}
+                            <Box sx={{
+                                position: 'absolute',
+                                right: -8,
+                                bottom: -8,
+                                opacity: 0.04,
+                                pointerEvents: 'none',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center'
+                            }}>
+                                {stat.bgIcon}
+                            </Box>
 
-                        {/* Subtle decorative watermark icon */}
-                        <Box sx={{
-                            position: 'absolute',
-                            right: -8,
-                            bottom: -8,
-                            opacity: 0.04,
-                            pointerEvents: 'none',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center'
-                        }}>
-                            {stat.bgIcon}
-                        </Box>
-
-                        <CardContent sx={{ py: 2, pr: 2, pl: 1.5, '&:last-child': { pb: 2 } }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 1.5 }}>
-                                {/* Icon badge */}
-                                <Box sx={{
-                                    width: 52,
-                                    height: 52,
-                                    borderRadius: '12px',
-                                    background: stat.gradient,
-                                    boxShadow: `0 4px 12px ${stat.shadow}`,
+                            <CardContent
+                                sx={{
+                                    p: { xs: 2, sm: 2, lg: 1.75, xl: 2.25 },
+                                    '&:last-child': { pb: { xs: 2, sm: 2, lg: 1.75, xl: 2.25 } },
+                                    height: '100%',
                                     display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    flexShrink: 0,
-                                    transition: 'transform 0.2s',
-                                    '&:hover': { transform: 'scale(1.05)' }
-                                }}>
-                                    {stat.icon}
-                                </Box>
-
-                                <Box sx={{ minWidth: 0, flex: 1 }}>
+                                    flexDirection: 'column',
+                                    justifyContent: 'space-between',
+                                    boxSizing: 'border-box',
+                                    position: 'relative',
+                                    zIndex: 1
+                                }}
+                            >
+                                {/* Top header row with Badge aligned cleanly */}
+                                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1, mb: 1.25 }}>
                                     <Typography
                                         variant="caption"
                                         sx={{
                                             color: '#64748b',
-                                            fontWeight: 600,
-                                            fontSize: '0.75rem',
-                                            letterSpacing: '0.5px',
+                                            fontWeight: 700,
+                                            fontSize: { xs: '0.72rem', lg: '0.7rem', xl: '0.75rem' },
+                                            letterSpacing: '0.4px',
                                             textTransform: 'uppercase',
-                                            display: 'block',
-                                            mb: 0.5,
-                                            whiteSpace: 'nowrap',
-                                            overflow: 'hidden',
-                                            textOverflow: 'ellipsis'
+                                            lineHeight: 1.3,
+                                            minWidth: 0,
+                                            wordBreak: 'break-word'
                                         }}
                                     >
                                         {stat.title}
                                     </Typography>
-                                    <Typography
+                                    <Chip
+                                        label={stat.badge}
+                                        size="small"
                                         sx={{
-                                            fontWeight: 800,
-                                            color: '#0f172a',
-                                            fontSize: { xs: '1.5rem', sm: '1.75rem', md: '1.9rem' },
-                                            lineHeight: 1
+                                            bgcolor: stat.badgeBg,
+                                            color: stat.badgeColor,
+                                            fontWeight: 600,
+                                            fontSize: '0.7rem',
+                                            height: '22px',
+                                            borderRadius: '6px',
+                                            flexShrink: 0
                                         }}
-                                    >
-                                        {stat.count}
-                                    </Typography>
+                                    />
                                 </Box>
-                            </Box>
 
-                            {/* Subtitle */}
-                            <Typography
-                                variant="caption"
-                                sx={{
-                                    color: '#94a3b8',
-                                    fontSize: '0.8rem',
-                                    fontWeight: 500,
-                                    display: 'block'
-                                }}
-                            >
-                                {stat.subtitle}
-                            </Typography>
-                        </CardContent>
-                    </Card>
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1.5, xl: 2 }, mb: 1.25, minWidth: 0 }}>
+                                    {/* Icon badge */}
+                                    <Box sx={{
+                                        width: { xs: 44, sm: 46, xl: 52 },
+                                        height: { xs: 44, sm: 46, xl: 52 },
+                                        borderRadius: '12px',
+                                        background: stat.gradient,
+                                        boxShadow: `0 4px 12px ${stat.shadow}`,
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        flexShrink: 0,
+                                        transition: 'transform 0.2s',
+                                        '&:hover': { transform: 'scale(1.05)' }
+                                    }}>
+                                        {stat.icon}
+                                    </Box>
+
+                                    <Box sx={{ minWidth: 0, flex: 1 }}>
+                                        <Typography
+                                            sx={{
+                                                fontWeight: 800,
+                                                color: '#0f172a',
+                                                fontSize: { xs: '1.5rem', sm: '1.6rem', lg: '1.45rem', xl: '1.85rem' },
+                                                lineHeight: 1.1,
+                                                wordBreak: 'break-word'
+                                            }}
+                                        >
+                                            {stat.count}
+                                        </Typography>
+                                    </Box>
+                                </Box>
+
+                                {/* Subtitle */}
+                                <Typography
+                                    variant="caption"
+                                    sx={{
+                                        color: '#94a3b8',
+                                        fontSize: { xs: '0.75rem', xl: '0.8rem' },
+                                        fontWeight: 500,
+                                        display: 'block',
+                                        lineHeight: 1.35
+                                    }}
+                                >
+                                    {stat.subtitle}
+                                </Typography>
+                            </CardContent>
+                        </Card>
                     </AnimatedCard>
                 ))}
             </Box>
 
             {/* Filter Bar */}
-            <Paper variant="outlined" sx={{ p: 2, mb: 3, borderRadius: 2.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
+            <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, mb: 3, borderRadius: 2.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box' }}>
                 <TextField
-                    placeholder={activeTab === 'team' ? 'Search by university, payer name, or receipt no...' : 'Search by coach name, university, phone, or receipt no...'}
+                    placeholder="Search by university, payer name, or receipt no..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     size="small"
-                    sx={{ minWidth: { xs: '100%', sm: 340 } }}
+                    sx={{ flex: { sm: '1 1 260px' }, width: { xs: '100%', sm: 'auto' }, minWidth: 0 }}
                     slotProps={{
                         input: {
                             startAdornment: (
@@ -883,9 +734,9 @@ const CautionDeposite = () => {
                         }
                         renderValue={(selected) => {
                             if (selected === 'all') return 'All Statuses';
-                            if (selected === 'paid') return `Paid (${activeKpi.paidCount})`;
-                            if (selected === 'pending') return `Pending (${activeKpi.pendingCount})`;
-                            if (selected === 'refunded') return `Refunded (${activeKpi.refundedCount})`;
+                            if (selected === 'paid') return `Paid (${teamKpiMetrics.paidCount})`;
+                            if (selected === 'pending') return `Pending (${teamKpiMetrics.pendingCount})`;
+                            if (selected === 'refunded') return `Refunded (${teamKpiMetrics.refundedCount})`;
                             return selected;
                         }}
                         sx={{
@@ -911,7 +762,7 @@ const CautionDeposite = () => {
                         <MenuItem value="paid" sx={{ fontWeight: 600, fontSize: '0.88rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <span>Paid</span>
                             <Chip
-                                label={activeKpi.paidCount}
+                                label={teamKpiMetrics.paidCount}
                                 size="small"
                                 sx={{
                                     height: 20,
@@ -926,7 +777,7 @@ const CautionDeposite = () => {
                         <MenuItem value="pending" sx={{ fontWeight: 600, fontSize: '0.88rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <span>Pending</span>
                             <Chip
-                                label={activeKpi.pendingCount}
+                                label={teamKpiMetrics.pendingCount}
                                 size="small"
                                 sx={{
                                     height: 20,
@@ -941,7 +792,7 @@ const CautionDeposite = () => {
                         <MenuItem value="refunded" sx={{ fontWeight: 600, fontSize: '0.88rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <span>Refunded</span>
                             <Chip
-                                label={activeKpi.refundedCount}
+                                label={teamKpiMetrics.refundedCount}
                                 size="small"
                                 sx={{
                                     height: 20,
@@ -958,10 +809,8 @@ const CautionDeposite = () => {
             </Paper>
 
             {/* Table Container */}
-            <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 2.5, overflowX: 'auto' }}>
-                {activeTab === 'team' ? (
-                    /* ================= TAB 1: TEAM DEPOSITS ================= */
-                    <Table size="medium">
+            <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 2.5, overflowX: 'auto', width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box' }}>
+                <Table size="medium">
                         <TableHead sx={{ bgcolor: '#f8fafc' }}>
                             <TableRow>
                                 <TableCell sx={{ fontWeight: 700, color: '#334155', width: 60 }}>S.No</TableCell>
@@ -1148,201 +997,9 @@ const CautionDeposite = () => {
                             )}
                         </TableBody>
                     </Table>
-                ) : (
-                    /* ================= TAB 2: COACH DEPOSITS ================= */
-                    <Table size="medium">
-                        <TableHead sx={{ bgcolor: '#f8fafc' }}>
-                            <TableRow>
-                                <TableCell sx={{ fontWeight: 700, color: '#334155', width: 60 }}>S.No</TableCell>
-                                <TableCell sx={{ fontWeight: 700, color: '#334155' }}>Coach / Manager</TableCell>
-                                <TableCell sx={{ fontWeight: 700, color: '#334155' }}>University</TableCell>
-                                <TableCell sx={{ fontWeight: 700, color: '#334155' }}>Allotted Room</TableCell>
-                                <TableCell sx={{ fontWeight: 700, color: '#334155' }}>Phone</TableCell>
-                                <TableCell sx={{ fontWeight: 700, color: '#334155' }}>Amount</TableCell>
-                                <TableCell sx={{ fontWeight: 700, color: '#334155' }}>Receipt No</TableCell>
-                                <TableCell sx={{ fontWeight: 700, color: '#334155' }}>Status</TableCell>
-                                <TableCell sx={{ fontWeight: 700, color: '#334155', width: 190 }} align="center">Actions</TableCell>
-                            </TableRow>
-                        </TableHead>
-                        <TableBody>
-                            {loading ? (
-                                <TableRow>
-                                    <TableCell colSpan={9} align="center" sx={{ py: 6 }}>
-                                        <CircularProgress size={32} sx={{ color: '#0b5299', mb: 1 }} />
-                                        <Typography sx={{ color: 'text.secondary' }}>Loading coach caution deposits...</Typography>
-                                    </TableCell>
-                                </TableRow>
-                            ) : filteredCoachList.length === 0 ? (
-                                <TableRow>
-                                    <TableCell colSpan={9} align="center" sx={{ py: 6 }}>
-                                        <Typography sx={{ color: 'text.secondary' }}>No coach caution deposit records found matching your filters.</Typography>
-                                    </TableCell>
-                                </TableRow>
-                            ) : (
-                                filteredCoachList.map((item, index) => {
-                                    const isPaid = item.deposit.paid;
-                                    const isRefunded = item.deposit.refundStatus === 'Refunded';
-                                    const isAllVacated = !item.hasRoom;
-
-                                    return (
-                                        <TableRow key={item.coachId} sx={{ '&:hover': { bgcolor: '#f8fafc' } }}>
-                                            <TableCell>{index + 1}</TableCell>
-                                            <TableCell>
-                                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                                    <Box>
-                                                        <Typography sx={{ fontWeight: 700, color: '#0f172a', fontSize: '0.92rem' }}>
-                                                            {item.coachName}
-                                                        </Typography>
-                                                        <Chip
-                                                            label={item.coachRole || 'Coach'}
-                                                            size="small"
-                                                            sx={{ height: 20, fontSize: '10.5px', bgcolor: '#eff6ff', color: '#1d4ed8', fontWeight: 600, mt: 0.3 }}
-                                                        />
-                                                    </Box>
-                                                </Box>
-                                            </TableCell>
-                                            <TableCell>
-                                                <Typography sx={{ fontWeight: 600, color: '#334155', fontSize: '0.88rem' }}>
-                                                    {item.universityName}
-                                                </Typography>
-                                            </TableCell>
-                                            <TableCell>
-                                                {item.hasRoom ? (
-                                                    <Chip
-                                                        icon={<HotelIcon sx={{ fontSize: '14px !important' }} />}
-                                                        label={`Room ${item.roomNumber} (${item.building || ''})`}
-                                                        size="small"
-                                                        sx={{ height: 22, fontSize: '11px', width: 'fit-content', bgcolor: '#eff6ff', color: '#1d4ed8', fontWeight: 600 }}
-                                                    />
-                                                ) : (
-                                                    <Typography variant="caption" sx={{ color: item.deposit?.paid ? '#059669' : '#94a3b8', fontStyle: 'italic', fontWeight: item.deposit?.paid ? 600 : 400 }}>
-                                                        {item.deposit?.paid ? 'Vacated' : 'No room allotted yet'}
-                                                    </Typography>
-                                                )}
-                                            </TableCell>
-                                            <TableCell>
-                                                <Typography variant="body2" sx={{ color: '#475569', fontSize: '0.86rem' }}>
-                                                    {item.coachPhone}
-                                                </Typography>
-                                            </TableCell>
-                                            <TableCell>
-                                                <Typography sx={{ fontWeight: 700, color: isPaid ? '#047857' : '#64748b' }}>
-                                                    ₹{item.deposit.amount || 2000}
-                                                </Typography>
-                                                <Typography variant="caption" sx={{ color: '#64748b' }}>
-                                                    {item.deposit.paymentMode || 'Cash'}
-                                                </Typography>
-                                            </TableCell>
-                                            <TableCell>
-                                                {isPaid ? (
-                                                    <Typography sx={{ fontWeight: 600, fontSize: '0.85rem', color: '#0f172a' }}>
-                                                        {item.deposit.receiptNo || 'CD-COACH'}
-                                                    </Typography>
-                                                ) : (
-                                                    <Typography variant="caption" sx={{ color: '#94a3b8' }}>-</Typography>
-                                                )}
-                                            </TableCell>
-                                            <TableCell>
-                                                {isRefunded ? (
-                                                    <Chip label="Refund Completed" size="small" sx={{ bgcolor: '#dcfce7', color: '#166534', fontWeight: 700, height: 24, border: '1px solid #86efac' }} />
-                                                ) : isPaid ? (
-                                                    <Chip
-                                                        icon={<CheckCircleIcon sx={{ fontSize: '14px !important' }} />}
-                                                        label="Paid"
-                                                        size="small"
-                                                        sx={{ bgcolor: '#ecfdf5', color: '#065f46', fontWeight: 700, height: 24, border: '1px solid #a7f3d0' }}
-                                                    />
-                                                ) : item.hasRoom ? (
-                                                    <Chip label="Deposit Pending" size="small" sx={{ bgcolor: '#fef3c7', color: '#92400e', fontWeight: 700, height: 24 }} />
-                                                ) : (
-                                                    <Chip label="No Room Allotted" size="small" sx={{ bgcolor: '#f1f5f9', color: '#94a3b8', height: 24 }} />
-                                                )}
-                                            </TableCell>
-                                            <TableCell align="center">
-                                                {isPaid ? (
-                                                    <Box sx={{ display: 'flex', gap: 0.8, justifyContent: 'center', alignItems: 'center' }}>
-                                                        <Tooltip title="View / Print Receipt">
-                                                            <IconButton
-                                                                size="small"
-                                                                onClick={() => handleOpenReceipt(item, true)}
-                                                                sx={{ color: '#059669', bgcolor: '#ecfdf5' }}
-                                                            >
-                                                                <PrintIcon fontSize="small" />
-                                                            </IconButton>
-                                                        </Tooltip>
-
-                                                        {!isRefunded && (
-                                                            <Tooltip 
-                                                                title={
-                                                                    !isAllVacated 
-                                                                        ? `Cannot refund: Coach is still occupying Room ${item.roomNumber || ''}${item.building ? ` (${item.building})` : ''}. Room must be vacated before caution deposit can be refunded.`
-                                                                        : "Process Refund on Checkout"
-                                                                }
-                                                                arrow
-                                                            >
-                                                                <span>
-                                                                    <Button
-                                                                        size="small"
-                                                                        variant={isAllVacated ? "contained" : "outlined"}
-                                                                        disabled={!isAllVacated}
-                                                                        onClick={() => handleInitiateRefund(item, true)}
-                                                                        sx={{
-                                                                            textTransform: 'none',
-                                                                            fontSize: '11px',
-                                                                            py: 0.2,
-                                                                            px: 1,
-                                                                            borderRadius: 1.5,
-                                                                            borderColor: isAllVacated ? '#0b5299' : '#cbd5e1',
-                                                                            bgcolor: isAllVacated ? '#0b5299' : undefined,
-                                                                            color: isAllVacated ? '#ffffff' : '#94a3b8',
-                                                                            '&.Mui-disabled': {
-                                                                                color: '#94a3b8',
-                                                                                borderColor: '#e2e8f0',
-                                                                                bgcolor: '#f8fafc'
-                                                                            },
-                                                                            '&:hover': {
-                                                                                bgcolor: isAllVacated ? '#09427d' : undefined
-                                                                            }
-                                                                        }}
-                                                                    >
-                                                                        Refund
-                                                                    </Button>
-                                                                </span>
-                                                            </Tooltip>
-                                                        )}
-
-                                                    </Box>
-                                                ) : item.hasRoom ? (
-                                                    <Button
-                                                        size="small"
-                                                        variant="contained"
-                                                        startIcon={<PaymentsIcon sx={{ fontSize: 16 }} />}
-                                                        onClick={() => handleOpenCoachPayModal(item)}
-                                                        sx={{
-                                                            textTransform: 'none',
-                                                            fontSize: '12px',
-                                                            fontWeight: 700,
-                                                            borderRadius: 1.5,
-                                                            bgcolor: '#059669',
-                                                            '&:hover': { bgcolor: '#047857' }
-                                                        }}
-                                                    >
-                                                        Collect Deposit
-                                                    </Button>
-                                                ) : (
-                                                    <Typography variant="caption" sx={{ color: '#94a3b8' }}>Allot room first</Typography>
-                                                )}
-                                            </TableCell>
-                                        </TableRow>
-                                    );
-                                })
-                            )}
-                        </TableBody>
-                    </Table>
-                )}
             </TableContainer>
 
-            {/* Collect Payment Modal (Supports both Team & Coach) */}
+            {/* Collect Payment Modal (Team Caution Deposit) */}
             <Dialog
                 open={payModalOpen}
                 onClose={() => setPayModalOpen(false)}
@@ -1354,10 +1011,7 @@ const CautionDeposite = () => {
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                         <PaymentsIcon sx={{ color: '#059669', fontSize: 26 }} />
                         <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                            {payTargetType === 'coach'
-                                ? `Collect Coach Caution Deposit - ${selectedPayItem?.coachName}`
-                                : `Collect Caution Deposit - ${selectedPayItem?.universityName}`
-                            }
+                            Collect Caution Deposit - {selectedPayItem?.universityName}
                         </Typography>
                     </Box>
                     <IconButton size="small" onClick={() => setPayModalOpen(false)}>
@@ -1366,58 +1020,34 @@ const CautionDeposite = () => {
                 </DialogTitle>
                 <DialogContent dividers sx={{ p: 3 }}>
                     <Alert severity="info" sx={{ mb: 2.5, borderRadius: 2 }}>
-                        {payTargetType === 'coach'
-                            ? `Collect physical cash for Coach ${selectedPayItem?.coachName} (${selectedPayItem?.universityName}). This is an independent deposit from player caution deposits.`
-                            : 'Collect physical cash at the hostel desk from the room or university representative.'
-                        }
+                        Collect physical cash at the hostel desk from the room or university representative.
                     </Alert>
 
                     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                        {payTargetType === 'coach' ? (
-                            <Box sx={{ p: 2, bgcolor: '#f8fafc', borderRadius: 2, border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: 1 }}>
-                                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                                    <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600 }}>COACH NAME & ROLE:</Typography>
-                                    <Typography sx={{ fontWeight: 700, color: '#0f172a' }}>{selectedPayItem?.coachName} ({selectedPayItem?.coachRole})</Typography>
-                                </Box>
-                                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                                    <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600 }}>UNIVERSITY:</Typography>
-                                    <Typography sx={{ fontWeight: 600, color: '#0b5299' }}>{selectedPayItem?.universityName}</Typography>
-                                </Box>
-                                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                                    <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600 }}>ALLOTTED ROOM:</Typography>
-                                    <Typography sx={{ fontWeight: 600, color: '#16a34a' }}>Room {selectedPayItem?.roomNumber || 'Allotted'}</Typography>
-                                </Box>
-                                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                                    <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600 }}>CONTACT:</Typography>
-                                    <Typography sx={{ fontWeight: 600, color: '#475569' }}>{selectedPayItem?.coachPhone}</Typography>
-                                </Box>
-                            </Box>
-                        ) : (
-                            <FormControl fullWidth size="small">
-                                <InputLabel id="admin-paid-by-label">Paid by *</InputLabel>
-                                <Select
-                                    labelId="admin-paid-by-label"
-                                    value={paidByPersonId}
-                                    label="Paid by *"
-                                    onChange={(e) => setPaidByPersonId(e.target.value)}
-                                >
-                                    {selectedPayItem?.allottedMembers.map((member) => (
-                                        <MenuItem key={member._id || member.id} value={member._id || member.id}>
-                                            <Box sx={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center', gap: 1 }}>
-                                                <Typography sx={{ fontWeight: 600, fontSize: '0.85rem' }}>
-                                                    {member.name} ({member.role})
-                                                </Typography>
-                                                <Chip
-                                                    label={member.roomAllocation ? `Room ${member.roomAllocation.roomNumber}` : 'Allocated'}
-                                                    size="small"
-                                                    sx={{ height: 18, fontSize: '10px', bgcolor: '#e0f2fe', color: '#0369a1', fontWeight: 600 }}
-                                                />
-                                            </Box>
-                                        </MenuItem>
-                                    ))}
-                                </Select>
-                            </FormControl>
-                        )}
+                        <FormControl fullWidth size="small">
+                            <InputLabel id="admin-paid-by-label">Paid by *</InputLabel>
+                            <Select
+                                labelId="admin-paid-by-label"
+                                value={paidByPersonId}
+                                label="Paid by *"
+                                onChange={(e) => setPaidByPersonId(e.target.value)}
+                            >
+                                {selectedPayItem?.allottedMembers.map((member) => (
+                                    <MenuItem key={member._id || member.id} value={member._id || member.id}>
+                                        <Box sx={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center', gap: 1 }}>
+                                            <Typography sx={{ fontWeight: 600, fontSize: '0.85rem' }}>
+                                                {member.name} ({member.role})
+                                            </Typography>
+                                            <Chip
+                                                label={member.roomAllocation ? `Room ${member.roomAllocation.roomNumber}` : 'Allocated'}
+                                                size="small"
+                                                sx={{ height: 18, fontSize: '10px', bgcolor: '#e0f2fe', color: '#0369a1', fontWeight: 600 }}
+                                            />
+                                        </Box>
+                                    </MenuItem>
+                                ))}
+                            </Select>
+                        </FormControl>
 
                         {/* Amount */}
                         <TextField
@@ -1458,7 +1088,7 @@ const CautionDeposite = () => {
                     <Button
                         variant="contained"
                         onClick={handleConfirmPayment}
-                        disabled={submitting || (payTargetType === 'team' && !paidByPersonId)}
+                        disabled={submitting || !paidByPersonId}
                         startIcon={submitting ? <CircularProgress size={16} color="inherit" /> : <PaymentsIcon />}
                         sx={{ bgcolor: '#059669', '&:hover': { bgcolor: '#047857' }, textTransform: 'none', fontWeight: 700 }}
                     >
@@ -1532,10 +1162,10 @@ const CautionDeposite = () => {
                                     Authorized Payer
                                 </Typography>
                                 <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#0f172a', lineHeight: 1.2, mt: 0.3 }}>
-                                    {itemToRefund?.deposit?.paidBy?.name || (itemToRefund?.isCoach ? itemToRefund?.coachName : 'Team Representative')}
+                                    {itemToRefund?.deposit?.paidBy?.name || 'Team Representative'}
                                 </Typography>
                                 <Typography variant="caption" sx={{ color: '#475569' }}>
-                                    {itemToRefund?.deposit?.paidBy?.role || (itemToRefund?.isCoach ? 'Coach' : 'Player')} • {itemToRefund?.universityName}
+                                    {itemToRefund?.deposit?.paidBy?.role || 'Player'} • {itemToRefund?.universityName}
                                 </Typography>
                             </Box>
                             <Box sx={{ textAlign: 'right' }}>

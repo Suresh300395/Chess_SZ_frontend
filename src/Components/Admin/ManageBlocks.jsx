@@ -475,16 +475,20 @@ const ManageBlocks = () => {
                             </Typography>
                         </Paper>
                     ) : (
-                        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' }, gap: 2.5 }}>
+                        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' }, gap: 2.5, width: '100%', minWidth: 0 }}>
                             {blocks.map((b, index) => {
                                 const totalRooms = b.floors ? b.floors.reduce((acc, f) => acc + f.roomCount, 0) : b.totalRooms || 0;
                                 const floorCount = b.floors ? b.floors.length : 0;
                                 return (
-                                    <AnimatedCard key={b._id} delay={Math.min(index * 0.05, 0.25)} style={{ height: '100%', width: '100%' }}>
+                                    <AnimatedCard key={b._id} delay={Math.min(index * 0.05, 0.25)} style={{ height: '100%', width: '100%', minWidth: 0 }}>
                                             <Card
                                                 variant="outlined"
                                                 sx={{
                                                     height: '100%',
+                                                    width: '100%',
+                                                    minWidth: 0,
+                                                    p: '0 !important',
+                                                    boxSizing: 'border-box',
                                                     borderRadius: 2.5,
                                                     border: '1px solid #e2e8f0',
                                                     boxShadow: '0 2px 8px rgba(0,0,0,0.03)',

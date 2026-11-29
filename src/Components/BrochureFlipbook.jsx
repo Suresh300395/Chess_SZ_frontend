@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, forwardRef, useCallback, useImperat
 import HTMLFlipBook from 'react-pageflip';
 import { Box, Button, Dialog, DialogContent } from '@mui/material';
 import FullscreenExitIcon from '@mui/icons-material/FullscreenExit';
+import { getAssetUrl } from '../utils/assetHelper';
 
 // Synthesize a soft paper-turn whoosh sound using Web Audio API (0 dependencies, 0 latency)
 const playPaperSound = () => {
@@ -74,7 +75,7 @@ Page.displayName = 'FlipBookPage';
 const TOTAL_PAGES = 12;
 const PAGES = Array.from({ length: TOTAL_PAGES }, (_, i) => ({
     number: i + 1,
-    image: `/brochure/page-${i + 1}.jpg`,
+    image: getAssetUrl(`brochure/page-${i + 1}.jpg`),
     isCover: i === 0,
     isBackCover: i === TOTAL_PAGES - 1,
 }));

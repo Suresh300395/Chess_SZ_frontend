@@ -1,7 +1,7 @@
 import {
     Box, Typography, Card, CardContent, Avatar, Chip, Divider, Button,
     LinearProgress, CircularProgress, Dialog, DialogTitle, DialogContent,
-    DialogActions, IconButton
+    DialogActions, IconButton, Tabs, Tab, Stack
 } from '@mui/material';
 import { toast } from 'sonner';
 import { useState, useEffect, useRef } from 'react';
@@ -25,12 +25,18 @@ import CloudUploadIcon from '@mui/icons-material/CloudUpload';
 import DeleteIcon from '@mui/icons-material/Delete';
 import InfoIcon from '@mui/icons-material/Info';
 import ReceiptIcon from '@mui/icons-material/Receipt';
+import PaymentsIcon from '@mui/icons-material/Payments';
+import VisibilityIcon from '@mui/icons-material/Visibility';
+import DownloadIcon from '@mui/icons-material/Download';
+import FastfoodIcon from '@mui/icons-material/Fastfood';
+import StorefrontIcon from '@mui/icons-material/Storefront';
+import CreditCardIcon from '@mui/icons-material/CreditCard';
 import AccommodationDetails from './AccommodationDetails';
 import FoodTokenDetails from './FoodTokenDetails';
+import PaymentDetails from './PaymentDetails';
 import { getCurrentUser, updateUserSession } from '../../utils/auth';
 import { formatDateDDMMYYYY } from '../../utils/dateUtils';
 import { isMealTokenExpired } from '../../config/foodTokenConfig';
-import { downloadCautionDepositPDF } from '../../utils/exportUtils';
 import PublicBottomBar from '../Common/PublicBottomBar';
 import { AnimatedCard, AnimatedText } from '../animations';
 
@@ -42,7 +48,6 @@ const UserDashboard = () => {
     const [error, setError] = useState('');
     const [activeView, setActiveView] = useState('dashboard');
     const [openPhotoModal, setOpenPhotoModal] = useState(false);
-    const [downloadingReceipt, setDownloadingReceipt] = useState(false);
     const [previewUrl, setPreviewUrl] = useState(null);
     const [savingPhoto, setSavingPhoto] = useState(false);
     const fileInputRef = useRef(null);
@@ -78,6 +83,13 @@ const UserDashboard = () => {
     const acc = dashData?.accommodation || {};
     const ft = dashData?.foodTokens || {};
     const cd = dashData?.cautionDeposit || {};
+    const mp = dashData?.mealPayment || {};
+    const totalPaidAmount = (cd.paid && cd.amount > 0 ? Number(cd.amount) : 0) + (mp.paid && mp.amount > 0 ? Number(mp.amount) : 0);
+    const isCautionPaid = Boolean(cd.paid && cd.amount > 0);
+    const isMealWilling = Boolean(mp.foodWilling);
+    const isMealPaid = Boolean(mp.paid);
+    const isAllPaid = isCautionPaid && (!isMealWilling || isMealPaid);
+    const isPartiallyPaid = (isCautionPaid || isMealPaid) && !isAllPaid;
     const ftTokens = ft.tokens || [];
     const activeFtTokens = ftTokens.filter(t => !t.isExpired && !isMealTokenExpired(t.mealDate, t.mealType) && t.status !== 'CANCELLED');
     const availableFtCount = ft.available !== undefined ? ft.available : activeFtTokens.filter(t => t.status === 'ISSUED').length;
@@ -87,33 +99,6 @@ const UserDashboard = () => {
 
     const formatDate = (dateStr) => {
         return formatDateDDMMYYYY(dateStr);
-    };
-
-    const handleDownloadReceipt = async () => {
-        if (!cd.paid || downloadingReceipt) return;
-        try {
-            setDownloadingReceipt(true);
-            toast.info('Generating official receipt PDF...', { id: 'cd-receipt-toast' });
-            await downloadCautionDepositPDF({
-                amount: cd.amount,
-                receiptNo: cd.receiptNo,
-                paidBy: cd.paidBy,
-                paidByRole: cd.paidByRole || (dashData?.userType === 'coach' || user?.role === 'coach' ? 'Coach' : 'Player'),
-                paidByPhone: cd.paidByPhone || playerDetails?.mobileNo || user?.mobile || '',
-                paymentMode: cd.paymentMode || 'Cash',
-                roomNumber: cd.roomNumber || acc?.roomNumber || playerDetails?.roomNumber || '',
-                building: cd.building || acc?.hostelName || acc?.building || '',
-                universityName: cd.universityName || playerDetails?.university || user?.university || '',
-                paidAt: cd.paidAt,
-                isCoach: dashData?.userType === 'coach' || user?.role === 'coach'
-            });
-            toast.success('Receipt PDF downloaded successfully!', { id: 'cd-receipt-toast' });
-        } catch (err) {
-            console.error('Error generating receipt PDF:', err);
-            toast.error('Failed to generate receipt PDF. Please try again.', { id: 'cd-receipt-toast' });
-        } finally {
-            setDownloadingReceipt(false);
-        }
     };
 
     const resolvePhotoUrl = (photoPath) => {
@@ -439,6 +424,10 @@ const UserDashboard = () => {
                             <AnimatedCard key="food_tokens" style={{ width: '100%' }}>
                                 <FoodTokenDetails onBack={() => setActiveView('dashboard')} />
                             </AnimatedCard>
+                        ) : activeView === 'payments' ? (
+                            <AnimatedCard key="payments" style={{ width: '100%' }}>
+                                <PaymentDetails onBack={() => setActiveView('dashboard')} dashData={dashData} user={user} />
+                            </AnimatedCard>
                         ) : (
                             <Box sx={{ width: '100%' }}>
                                 <AnimatedText delay={0.08}>
@@ -556,170 +545,108 @@ const UserDashboard = () => {
                                         </Box>
                                     </AnimatedCard>
 
-                                    {/* Caution Deposit Card */}
+                                    {/* Payments Card */}
                                     <AnimatedCard delay={0.19} style={{ height: '100%', width: '100%' }}>
                                         <Box sx={{
                                             p: 2.5,
                                             borderRadius: 3,
-                                            border: (cd.paid && cd.amount > 0) ? '1px solid #dcfce7' : '1px solid #e2e8f0',
-                                            bgcolor: (cd.paid && cd.amount > 0) ? '#f0fdf4' : '#ffffff',
+                                            border: (totalPaidAmount > 0) ? '1px solid #dcfce7' : '1px solid #e2e8f0',
+                                            bgcolor: (totalPaidAmount > 0) ? '#f0fdf4' : '#ffffff',
                                             display: 'flex',
                                             flexDirection: 'column',
-                                            height: '100%',
-                                            transition: 'all 0.3s ease'
+                                            height: '100%'
                                         }}>
                                             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 3 }}>
                                                 <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
                                                     <Avatar sx={{
-                                                        bgcolor: (cd.paid && cd.amount > 0) ? '#22c55e' : '#94a3b8',
+                                                        bgcolor: (totalPaidAmount > 0) ? '#0f766e' : '#94a3b8',
                                                         width: 48,
                                                         height: 48,
-                                                        borderRadius: 2,
-                                                        transition: 'background-color 0.3s ease'
+                                                        borderRadius: 2
                                                     }}>
-                                                        <AccountBalanceWalletIcon />
+                                                        <PaymentsIcon />
                                                     </Avatar>
                                                     <Box>
-                                                        <Typography variant="h6" fontWeight="bold" color="#1e293b" sx={{ lineHeight: 1.2 }}>
-                                                            {(dashData?.userType === 'coach' || user?.role === 'coach') ? 'Coach Caution Deposit' : 'Caution Deposit'}
+                                                        <Typography variant="h6" fontWeight="bold" color="#1e293b">
+                                                            Payments
                                                         </Typography>
                                                         <Typography variant="caption" sx={{ color: '#64748b' }}>
-                                                            Refundable Security Deposit
+                                                            Caution Deposit &amp; Food Tokens
                                                         </Typography>
                                                     </Box>
                                                 </Box>
                                                 <Chip
                                                     icon={
-                                                        (cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed') ? (
-                                                            <CheckCircleIcon sx={{ fontSize: '16px !important', color: '#166534 !important' }} />
-                                                        ) : (cd.paid && cd.amount > 0) ? (
+                                                        isAllPaid ? (
                                                             <CheckCircleIcon sx={{ fontSize: '16px !important', color: '#166534 !important' }} />
                                                         ) : (
-                                                            <AccessTimeIcon sx={{ fontSize: '16px !important', color: '#64748b !important' }} />
+                                                            <AccessTimeIcon sx={{ fontSize: '16px !important', color: isPartiallyPaid ? '#b45309 !important' : '#64748b !important' }} />
                                                         )
                                                     }
                                                     label={
-                                                        (cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed')
-                                                            ? 'Refund Completed'
-                                                            : ((cd.paid && cd.amount > 0) ? 'Paid' : 'Unpaid')
+                                                        isAllPaid ? 'Paid' : isPartiallyPaid ? 'Partially Paid' : 'Unpaid'
                                                     }
                                                     size="small"
                                                     sx={{
-                                                        bgcolor: (cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed') ? '#dcfce7' : ((cd.paid && cd.amount > 0) ? '#dcfce7' : '#f1f5f9'),
-                                                        color: (cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed') ? '#166534' : ((cd.paid && cd.amount > 0) ? '#166534' : '#64748b'),
+                                                        bgcolor: isAllPaid ? '#dcfce7' : isPartiallyPaid ? '#fef3c7' : '#f1f5f9',
+                                                        color: isAllPaid ? '#166534' : isPartiallyPaid ? '#b45309' : '#64748b',
                                                         fontWeight: 600,
-                                                        border: (cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed') ? '1px solid #86efac' : ((cd.paid && cd.amount > 0) ? '1px solid #86efac' : '1px solid #cbd5e1'),
                                                         '& .MuiChip-icon': {
-                                                            color: (cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed') ? '#166534' : ((cd.paid && cd.amount > 0) ? '#166534' : '#64748b')
+                                                            color: isAllPaid ? '#166534' : isPartiallyPaid ? '#b45309' : '#64748b'
                                                         }
                                                     }}
                                                 />
                                             </Box>
+
                                             <Box sx={{ flexGrow: 1 }}>
-                                                <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5, mb: 1 }}>
-                                                    {(cd.paid && cd.amount > 0) ? (
-                                                        <>
-                                                            <Typography variant="h3" fontWeight="bold" color="#16a34a">
-                                                                ₹{Number(cd.amount).toLocaleString('en-IN')}
-                                                            </Typography>
-                                                            <Typography variant="subtitle1" fontWeight="600" color={(cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed') ? '#0b5299' : '#16a34a'}>
-                                                                {(cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed') ? 'Refund Completed' : 'Paid'}
-                                                            </Typography>
-                                                        </>
-                                                    ) : (
-                                                        <>
-                                                            <Typography variant="h3" fontWeight="bold" color="#94a3b8">
-                                                                --
-                                                            </Typography>
-                                                            <Typography variant="subtitle1" fontWeight="700" color="#dc2626">
-                                                                Unpaid
-                                                            </Typography>
-                                                        </>
-                                                    )}
+                                                <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, mb: 1.5 }}>
+                                                    <Typography variant="h3" fontWeight="bold" color={totalPaidAmount > 0 ? '#0f766e' : '#94a3b8'}>
+                                                        ₹{totalPaidAmount.toLocaleString('en-IN')}
+                                                    </Typography>
+                                                    <Typography variant="subtitle1" fontWeight="600" color="#64748b">
+                                                        Total Paid
+                                                    </Typography>
                                                 </Box>
-                                                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', mb: 1 }}>
-                                                    <Box>
-                                                        {cd.paid && cd.paidBy && (
-                                                            <Typography variant="body2" color="#64748b" sx={{ mb: 0.5 }}>
-                                                                Paid by <span style={{ fontWeight: 600, color: '#1e293b', marginLeft: '4px' }}>{cd.paidBy}</span>
-                                                            </Typography>
-                                                        )}
-                                                        {cd.paid && cd.receiptNo && (
-                                                            <Typography variant="caption" color="#64748b" sx={{ display: 'block', mb: 0.5 }}>
-                                                                Receipt No: <span style={{ fontWeight: 600, color: '#0b5299' }}>{cd.receiptNo}</span>
-                                                            </Typography>
-                                                        )}
-                                                        <Typography variant="body2" color="#64748b">
-                                                            Total Deposit <span style={{ fontWeight: 600, color: (cd.paid && cd.amount > 0) ? '#1e293b' : '#64748b', marginLeft: '4px' }}>
-                                                                {(cd.paid && cd.amount > 0) ? `₹${Number(cd.amount).toLocaleString('en-IN')}` : 'Not Paid'}
-                                                            </span>
-                                                        </Typography>
-                                                    </Box>
 
-                                                    {/* Receipt PDF Download Button - Visible when Paid, disappears when Refunded */}
-                                                    {(cd.paid && cd.amount > 0 && cd.refundStatus !== 'Refunded' && cd.refundStatus !== 'Refund Completed') && (
-                                                        <Button
-                                                            variant="contained"
-                                                            size="small"
-                                                            disabled={downloadingReceipt}
-                                                            startIcon={downloadingReceipt ? <CircularProgress size={14} sx={{ color: '#fff' }} /> : <ReceiptIcon sx={{ fontSize: 16 }} />}
-                                                            onClick={handleDownloadReceipt}
-                                                            sx={{
-                                                                textTransform: 'none',
-                                                                fontWeight: 700,
-                                                                fontSize: '12px',
-                                                                borderRadius: 2,
-                                                                px: 2,
-                                                                py: 0.6,
-                                                                bgcolor: '#059669',
-                                                                color: '#ffffff',
-                                                                boxShadow: '0 2px 6px rgba(5, 150, 105, 0.25)',
-                                                                '&:hover': {
-                                                                    bgcolor: '#047857',
-                                                                    boxShadow: '0 4px 10px rgba(5, 150, 105, 0.35)'
-                                                                }
-                                                            }}
-                                                        >
-                                                            {downloadingReceipt ? 'Downloading...' : 'Receipt'}
-                                                        </Button>
-                                                    )}
+                                                <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+                                                    <Typography variant="body2" color="#64748b" sx={{ width: '130px', flexShrink: 0 }}>
+                                                        Caution Deposit:
+                                                    </Typography>
+                                                    <Typography variant="body2" fontWeight="700" color={isCautionPaid ? '#166534' : '#64748b'}>
+                                                        ₹{Number(cd.amount || 2000).toLocaleString('en-IN')} ({isCautionPaid ? 'Paid' : 'Unpaid'})
+                                                    </Typography>
                                                 </Box>
-                                                <Divider sx={{ my: 2 }} />
 
-                                                {/* Refund Information below the line */}
-                                                <Box sx={{
-                                                    bgcolor: (cd.paid && cd.amount > 0) ? '#ffffff' : '#f8fafc',
-                                                    p: 1.75,
-                                                    borderRadius: 2,
-                                                    border: (cd.paid && cd.amount > 0) ? '1px solid #bbf7d0' : '1px solid #e2e8f0',
-                                                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
-                                                    display: 'flex',
-                                                    alignItems: 'flex-start',
-                                                    gap: 1.25
-                                                }}>
-                                                    <InfoIcon sx={{ fontSize: 20, color: (cd.paid && cd.amount > 0) ? '#16a34a' : '#64748b', mt: 0.2, flexShrink: 0 }} />
-                                                    <Box>
-                                                        <Typography variant="subtitle2" fontWeight="700" color={(cd.paid && cd.amount > 0) ? '#166534' : '#475569'} sx={{ mb: 0.5 }}>
-                                                            Refund Information
-                                                        </Typography>
-                                                        <Typography variant="body2" color="#334155" sx={{ fontSize: '0.84rem', lineHeight: 1.55 }}>
-                                                            {(cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed') ? (
-                                                                <>
-                                                                    Caution deposit of <strong>₹{Number(cd.amount || 0).toLocaleString('en-IN')}</strong> has been <strong>successfully refunded</strong>{(dashData?.userType === 'coach' || user?.role === 'coach') ? ' to Coach.' : ' to your university representative.'}
-                                                                </>
-                                                            ) : (cd.paid && cd.amount > 0) ? (
-                                                                <>
-                                                                    Caution deposit of <strong>₹{Number(cd.amount).toLocaleString('en-IN')}</strong> is <strong>100% refundable</strong>. Money will be refunded at the time of <strong>vacating the hostel room and returning keys</strong>, subject to room clearance and no property damage.
-                                                                </>
-                                                            ) : (
-                                                                <>
-                                                                    This {(dashData?.userType === 'coach' || user?.role === 'coach') ? 'coach ' : ''}caution deposit is <strong>100% refundable</strong>. Once paid, the money will be refunded at the time of <strong>vacating the hostel room and returning keys</strong>, subject to room clearance and no property damage.
-                                                                </>
-                                                            )}
-                                                        </Typography>
-                                                    </Box>
+                                                <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                                                    <Typography variant="body2" color="#64748b" sx={{ width: '130px', flexShrink: 0 }}>
+                                                        Food Tokens:
+                                                    </Typography>
+                                                    <Typography variant="body2" fontWeight="700" color={isMealPaid ? '#166534' : (isMealWilling ? '#b45309' : '#64748b')}>
+                                                        {isMealWilling
+                                                            ? `₹${Number(mp.amount || 0).toLocaleString('en-IN')} (${isMealPaid ? 'Paid' : 'Pending'})`
+                                                            : 'Not Opted'}
+                                                    </Typography>
                                                 </Box>
                                             </Box>
+
+                                            <Button
+                                                variant="contained"
+                                                disableElevation
+                                                onClick={() => setActiveView('payments')}
+                                                sx={{
+                                                    bgcolor: '#0f766e',
+                                                    textTransform: 'none',
+                                                    borderRadius: 1,
+                                                    fontWeight: 600,
+                                                    py: 1,
+                                                    width: 'fit-content',
+                                                    mt: 3,
+                                                    '&:hover': { bgcolor: '#0d655e' },
+                                                    alignSelf: 'flex-end'
+                                                }}
+                                            >
+                                                View <span style={{ marginLeft: '8px' }}>›</span>
+                                            </Button>
                                         </Box>
                                     </AnimatedCard>
                                 </Box>

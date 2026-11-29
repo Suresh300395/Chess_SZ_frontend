@@ -16,6 +16,7 @@ const Layout = ({ children }) => {
                 boxSizing: 'border-box',
                 minWidth: 0,
                 width: '100%',
+                maxWidth: '100%',
                 overflowX: 'hidden'
             }}
         >

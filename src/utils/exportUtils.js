@@ -1126,6 +1126,200 @@ export const downloadCautionDepositPDF = async (data) => {
 };
 
 /**
+ * Direct PDF File Downloader for Food Token Payment Receipt
+ */
+export const downloadMealPaymentReceiptPDF = async (data) => {
+  if (!data) return;
+
+  const amount = Number(data.amount || 0);
+  const receiptNo = data.receiptNo || (data.paymentId ? `FT-${data.paymentId.replace(/^pay_/, '').slice(-8).toUpperCase()}` : 'FT-MANUAL');
+  const universityName = data.universityName || 'Aditya University';
+  const payerName = data.playerName || data.paidBy || data.name || 'Participant';
+  const payerPhone = data.mobileNo || data.paidByPhone || data.phone || 'N/A';
+  const isOnline = String(data.mode || '').toLowerCase() === 'online' || Boolean(data.orderId || data.paymentId);
+  const paymentMode = isOnline ? 'Online (Razorpay)' : 'Cash / Desk Collection';
+  const gatewayInfo = isOnline
+    ? `Razorpay Gateway • Order: ${data.orderId || 'N/A'} • Pay ID: ${data.paymentId || 'N/A'}`
+    : `Desk Collection • Collected by: ${data.collectedBy || 'Desk In-Charge'}`;
+  const receiptDate = data.paidAt ? new Date(data.paidAt).toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : new Date().toLocaleDateString('en-US');
+  const amountWords = getAmountInWords(amount);
+  const optedMeals = data.optedMealsCount ? `${data.optedMealsCount} Meals Opted` : 'All Meals Opted';
+
+  // Load logo as base64
+  const logoUrl = getAssetUrl('ADITYA LOGO2.png');
+  let logoBase64 = logoUrl;
+  try {
+    logoBase64 = await convertImageToBase64(logoUrl);
+  } catch (err) {
+    console.warn('Could not convert logo to base64, using direct url', err);
+  }
+
+  const container = document.createElement('div');
+  container.style.position = 'fixed';
+  container.style.left = '-9999px';
+  container.style.top = '0';
+  container.style.width = '780px';
+  container.style.background = '#ffffff';
+  container.style.boxSizing = 'border-box';
+  container.style.padding = '0';
+  container.style.margin = '0';
+  container.style.zIndex = '-9999';
+
+  container.innerHTML = `
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&display=swap');
+      .ft-pdf-card, .ft-pdf-card * {
+        font-family: 'Montserrat', system-ui, -apple-system, sans-serif !important;
+      }
+    </style>
+    <div class="ft-pdf-card" style="width: 780px; background: #ffffff; color: #0f172a; padding: 14px 18px; font-family: 'Montserrat', system-ui, -apple-system, sans-serif; box-sizing: border-box; border: 1.5px solid #cbd5e1; border-radius: 10px;">
+      <!-- Header -->
+      <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 8px;">
+        <div style="display: flex; align-items: center; justify-content: center; padding-right: 16px; border-right: 1.5px solid #e2e8f0; min-width: 135px;">
+          <img src="${logoBase64}" alt="Aditya University" style="height: 50px; width: auto; object-fit: contain; display: block;" />
+        </div>
+        <div style="flex: 1; text-align: center;">
+          <div style="font-weight: 900; color: #0b3b80; font-size: 15.5px; letter-spacing: 0.3px; text-transform: uppercase; line-height: 1.25;">
+            SOUTH ZONE INTER-UNIVERSITY TOURNAMENT
+          </div>
+          <div style="font-weight: 800; color: #059669; font-size: 12px; letter-spacing: 0.2px; text-transform: uppercase; margin-top: 3px;">
+            OFFICIAL FOOD TOKEN PAYMENT RECEIPT
+          </div>
+          <div style="color: #64748b; font-size: 10.5px; margin-top: 2px;">
+            (${isOnline ? 'Online Razorpay Transaction Record' : 'Official Desk Collection Cash Voucher'})
+          </div>
+        </div>
+      </div>
+
+      <!-- 2-Tone Accent Line -->
+      <div style="display: flex; height: 3.5px; width: 130px; margin: 6px auto 10px; border-radius: 2px; overflow: hidden;">
+        <div style="flex: 1; background: #059669;"></div>
+        <div style="flex: 1; background: #0284c7;"></div>
+      </div>
+      <div style="border-top: 1px solid #e2e8f0; margin-bottom: 10px;"></div>
+
+      <!-- Receipt No & Date Banner -->
+      <div style="display: flex; justify-content: space-between; align-items: center; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px; padding: 7px 14px; margin-bottom: 12px;">
+        <div style="font-size: 11px; font-weight: 700; color: #166534;">
+          RECEIPT NO: <span style="font-weight: 900; font-size: 12.5px; letter-spacing: 0.4px;">${receiptNo}</span>
+        </div>
+        <div style="font-size: 11px; font-weight: 600; color: #166534;">
+          DATE & TIME: <span style="font-weight: 800; color: #0f172a;">${receiptDate}</span>
+        </div>
+        <div style="background: #22c55e; color: #ffffff; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 4px; text-transform: uppercase;">
+          PAID
+        </div>
+      </div>
+
+      <!-- Details Grid -->
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; margin-bottom: 12px;">
+        <div style="border-bottom: 1px solid #f1f5f9; padding-bottom: 4px;">
+          <div style="font-size: 9.5px; font-weight: 700; color: #64748b; text-transform: uppercase;">University / Institution</div>
+          <div style="font-size: 12px; font-weight: 800; color: #0f172a; margin-top: 1px;">${universityName}</div>
+        </div>
+        <div style="border-bottom: 1px solid #f1f5f9; padding-bottom: 4px;">
+          <div style="font-size: 9.5px; font-weight: 700; color: #64748b; text-transform: uppercase;">Participant / Payer Name</div>
+          <div style="font-size: 12px; font-weight: 800; color: #0f172a; margin-top: 1px;">${payerName}</div>
+        </div>
+        <div style="border-bottom: 1px solid #f1f5f9; padding-bottom: 4px;">
+          <div style="font-size: 9.5px; font-weight: 700; color: #64748b; text-transform: uppercase;">Mobile Number</div>
+          <div style="font-size: 11.5px; font-weight: 700; color: #0f172a; margin-top: 1px;">${payerPhone}</div>
+        </div>
+        <div style="border-bottom: 1px solid #f1f5f9; padding-bottom: 4px;">
+          <div style="font-size: 9.5px; font-weight: 700; color: #64748b; text-transform: uppercase;">Payment Mode / Channel</div>
+          <div style="font-size: 11.5px; font-weight: 700; color: #059669; margin-top: 1px;">${paymentMode}</div>
+        </div>
+        <div style="border-bottom: 1px solid #f1f5f9; padding-bottom: 4px;">
+          <div style="font-size: 9.5px; font-weight: 700; color: #64748b; text-transform: uppercase;">Transaction Details</div>
+          <div style="font-size: 10.5px; font-weight: 600; color: #334155; margin-top: 1px;">${gatewayInfo}</div>
+        </div>
+        <div style="border-bottom: 1px solid #f1f5f9; padding-bottom: 4px;">
+          <div style="font-size: 9.5px; font-weight: 700; color: #64748b; text-transform: uppercase;">Meal Plan Coverage</div>
+          <div style="font-size: 11.5px; font-weight: 700; color: #0f172a; margin-top: 1px;">${optedMeals}</div>
+        </div>
+      </div>
+
+      <!-- Amount Highlight Box -->
+      <div style="background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 10px 16px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Total Amount Paid</div>
+          <div style="font-size: 11px; font-style: italic; color: #334155; margin-top: 2px;">${amountWords}</div>
+        </div>
+        <div style="text-align: right;">
+          <div style="font-size: 22px; font-weight: 900; color: #059669; letter-spacing: -0.5px;">₹${amount.toLocaleString('en-IN')}</div>
+          <div style="font-size: 9.5px; font-weight: 700; color: #166534;">Verified & Settled</div>
+        </div>
+      </div>
+
+      <!-- Note -->
+      <div style="display: flex; align-items: center; gap: 8px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 7px 12px; margin-bottom: 12px;">
+        <div style="font-size: 11px; color: #1e40af;">
+          <strong>Note:</strong> Official proof of meal fee payment. Meal tokens can be redeemed at the dining hall using your individual coupon QR/code.
+        </div>
+      </div>
+
+      <!-- Footer: University Address & Signature -->
+      <div style="display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 4px;">
+        <div>
+          <div style="font-weight: 800; color: #0f172a; font-size: 12px;">Aditya University</div>
+          <div style="color: #64748b; font-size: 10px; margin-top: 1px;">
+            Surampalem, Kakinada District, Andhra Pradesh - 533437
+          </div>
+        </div>
+        <div style="text-align: center; min-width: 160px;">
+          <div style="border-bottom: 1.5px dotted #94a3b8; width: 100%; margin-bottom: 3px;"></div>
+          <div style="color: #64748b; font-size: 10px; font-weight: 600;">
+            Authorised Signature / Desk In-Charge
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Decorative Bar -->
+      <div style="display: flex; height: 3.5px; width: 100%; border-radius: 1px; overflow: hidden; margin-top: 5px;">
+        <div style="flex: 1; background: #059669;"></div>
+        <div style="flex: 1; background: #0284c7;"></div>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(container);
+
+  try {
+    if (document.fonts && document.fonts.ready) {
+      await document.fonts.ready;
+    }
+    await new Promise((r) => setTimeout(r, 80));
+
+    const canvas = await html2canvas(container, {
+      scale: 2,
+      useCORS: true,
+      backgroundColor: '#ffffff',
+      logging: false
+    });
+
+    const pdf = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: 'a4'
+    });
+
+    const pageWidth = 210;
+    const pageMargin = 4;
+    const topMargin = 4;
+    const printWidth = pageWidth - (pageMargin * 2);
+    const printHeight = (canvas.height * printWidth) / canvas.width;
+
+    const imgData = canvas.toDataURL('image/png');
+    pdf.addImage(imgData, 'PNG', pageMargin, topMargin, printWidth, printHeight);
+    pdf.save(`Meal_Token_Receipt_${receiptNo}.pdf`);
+  } finally {
+    if (document.body.contains(container)) {
+      document.body.removeChild(container);
+    }
+  }
+};
+
+/**
  * Export Caution Deposit Receipt as Direct Printable PDF
  */
 export const exportCautionDepositReceiptPDF = (data) => {

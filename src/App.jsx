@@ -13,6 +13,7 @@ import HostelProvision from './Components/Admin/HostelProvision'
 import FoodTokens from './Components/Admin/FoodTokens'
 import QRScanner from './Components/Admin/QRScanner'
 import CautionDeposite from './Components/Admin/CautionDeposite'
+import Payments from './Components/Admin/Payments'
 import ManageAdmin from './Components/Admin/ManageAdmin'
 import ManageBlocks from './Components/Admin/ManageBlocks'
 import ManageLiveBoard from './Components/Admin/ManageLiveBoard'
@@ -215,6 +216,7 @@ function App() {
           <Route path="/admin/food-tokens" element={<FoodTokens />} />
           <Route path="/admin/qr-scanner" element={<QRScanner />} />
           <Route path="/admin/caution-deposite" element={<CautionDeposite />} />
+          <Route path="/admin/payments" element={<Payments />} />
           <Route path="/admin/manage-admin" element={<ManageAdmin />} />
           <Route path="/admin/manage-blocks" element={<ManageBlocks />} />
           <Route path="/admin/manage-live-board" element={<ManageLiveBoard />} />

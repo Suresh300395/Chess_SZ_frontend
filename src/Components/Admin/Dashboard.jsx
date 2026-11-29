@@ -16,6 +16,19 @@ import { exportTeamsToExcel, exportTeamsToPDF, exportSingleTeamToPDF } from '../
 import { AnimatedCard, AnimatedText } from '../animations';
 
 
+const isPlayerRegistered = (player) => Boolean(
+    player?.mobileNo &&
+    String(player.mobileNo).trim() &&
+    (player.foodWilling === 'Yes' || player.foodWilling === 'No') &&
+    Boolean(player.hasLoginCredentials)
+);
+
+const isCoachRegistered = (coach) => Boolean(
+    coach?.mobileNo &&
+    String(coach.mobileNo).trim() &&
+    Boolean(coach.hasLoginCredentials)
+);
+
 const Dashboard = () => {
     const [registrations, setRegistrations] = useState([]);
     const [totalPlayers, setTotalPlayers] = useState(0);
@@ -151,9 +164,18 @@ const Dashboard = () => {
                 </Typography>
             </AnimatedText>
 
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' }, gap: { xs: 2, sm: 2.5, md: 3 }, width: '100%', mb: 4 }}>
+            <Box sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' },
+                gap: { xs: 1.5, sm: 2, lg: 2.5 },
+                width: '100%',
+                maxWidth: '100%',
+                minWidth: 0,
+                boxSizing: 'border-box',
+                mb: 4
+            }}>
                 {stats.map((stat, index) => (
-                    <AnimatedCard key={index} delay={index * 0.08} style={{ height: '100%', width: '100%' }}>
+                    <AnimatedCard key={index} delay={index * 0.08} style={{ height: '100%', width: '100%', minWidth: 0 }}>
                         <Card
                         sx={{
                             position: 'relative',
@@ -164,6 +186,10 @@ const Dashboard = () => {
                             boxShadow: '0 2px 12px rgba(15, 23, 42, 0.04)',
                             transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
                             height: '100%',
+                            width: '100%',
+                            minWidth: 0,
+                            p: '0 !important',
+                            boxSizing: 'border-box',
                             '&:hover': {
                                 transform: 'translateY(-3px)',
                                 boxShadow: '0 10px 24px rgba(15, 23, 42, 0.08)',
@@ -171,24 +197,6 @@ const Dashboard = () => {
                             }
                         }}
                     >
-                        {/* Corner Category Badge (Pinned to top-right corner) */}
-                        <Chip
-                            label={stat.badge}
-                            size="small"
-                            sx={{
-                                position: 'absolute',
-                                top: 12,
-                                right: 12,
-                                bgcolor: stat.badgeBg,
-                                color: stat.badgeColor,
-                                fontWeight: 600,
-                                fontSize: '0.72rem',
-                                height: '22px',
-                                borderRadius: '6px',
-                                zIndex: 1
-                            }}
-                        />
-
                         {/* Subtle decorative watermark icon in bottom-right corner */}
                         <Box sx={{
                             position: 'absolute',
@@ -203,12 +211,53 @@ const Dashboard = () => {
                             {stat.bgIcon}
                         </Box>
 
-                        <CardContent sx={{ py: 2, pr: 2, pl: 1.25, '&:last-child': { pb: 2 } }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2.5, mb: 1.5 }}>
+                        <CardContent sx={{
+                            p: { xs: 2, sm: 2.25 },
+                            '&:last-child': { pb: { xs: 2, sm: 2.25 } },
+                            height: '100%',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            boxSizing: 'border-box',
+                            position: 'relative',
+                            zIndex: 1
+                        }}>
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1, mb: 1.25 }}>
+                                <Typography
+                                    variant="caption"
+                                    sx={{
+                                        color: '#64748b',
+                                        fontWeight: 700,
+                                        fontSize: '0.74rem',
+                                        letterSpacing: '0.4px',
+                                        textTransform: 'uppercase',
+                                        lineHeight: 1.3,
+                                        minWidth: 0,
+                                        wordBreak: 'break-word'
+                                    }}
+                                >
+                                    {stat.title}
+                                </Typography>
+                                <Chip
+                                    label={stat.badge}
+                                    size="small"
+                                    sx={{
+                                        bgcolor: stat.badgeBg,
+                                        color: stat.badgeColor,
+                                        fontWeight: 600,
+                                        fontSize: '0.72rem',
+                                        height: '22px',
+                                        borderRadius: '6px',
+                                        flexShrink: 0
+                                    }}
+                                />
+                            </Box>
+
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1.5, sm: 2 }, mb: 1.25, minWidth: 0 }}>
                                 {/* Icon badge */}
                                 <Box sx={{
-                                    width: 52,
-                                    height: 52,
+                                    width: { xs: 46, sm: 52 },
+                                    height: { xs: 46, sm: 52 },
                                     borderRadius: '12px',
                                     background: stat.gradient,
                                     boxShadow: `0 4px 12px ${stat.shadow}`,
@@ -222,30 +271,14 @@ const Dashboard = () => {
                                     {stat.icon}
                                 </Box>
 
-                                <Box>
-                                    {/* Title */}
-                                    <Typography
-                                        variant="caption"
-                                        sx={{
-                                            color: '#64748b',
-                                            fontWeight: 600,
-                                            fontSize: '0.75rem',
-                                            letterSpacing: '0.5px',
-                                            textTransform: 'uppercase',
-                                            display: 'block',
-                                            mb: 0.5
-                                        }}
-                                    >
-                                        {stat.title}
-                                    </Typography>
-
-                                    {/* Enlaraged Counter Number */}
+                                <Box sx={{ minWidth: 0, flex: 1 }}>
+                                    {/* Enlarged Counter Number */}
                                     <Typography
                                         sx={{
                                             fontWeight: 800,
                                             color: '#0f172a',
-                                            fontSize: { xs: '2rem', md: '2.2rem' },
-                                            lineHeight: 1
+                                            fontSize: { xs: '1.75rem', sm: '2rem', md: '2.1rem' },
+                                            lineHeight: 1.1
                                         }}
                                     >
                                         {stat.count}
@@ -388,8 +421,10 @@ const Dashboard = () => {
                             <Box 
                                 sx={{ 
                                     display: 'grid', 
-                                    gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' }, 
-                                    gap: 2 
+                                    gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' }, 
+                                    gap: 2,
+                                    width: '100%',
+                                    minWidth: 0
                                 }}
                             >
                                 {registrations
@@ -782,11 +817,15 @@ const Dashboard = () => {
                                     {/* Cards View (Mobile & Desktop) */}
                                     <Box sx={{ 
                                         display: playerViewMode === 'cards' ? 'grid' : 'none', 
-                                        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' }, 
+                                        gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))' }, 
                                         gap: 1.5, 
-                                        mb: 3 
+                                        mb: 3,
+                                        width: '100%',
+                                        minWidth: 0
                                     }}>
-                                        {selectedReg.players.map((player, i) => (
+                                        {selectedReg.players.map((player, i) => {
+                                            const isRegistered = isPlayerRegistered(player);
+                                            return (
                                             <Paper
                                                 key={i}
                                                 variant="outlined"
@@ -794,7 +833,8 @@ const Dashboard = () => {
                                                     p: 1.5,
                                                     borderRadius: 2,
                                                     bgcolor: '#f8fafc',
-                                                    borderColor: '#e2e8f0',
+                                                    border: '2px solid',
+                                                    borderColor: isRegistered ? '#198754' : '#ffc107',
                                                     boxShadow: '0 1px 3px rgba(0,0,0,0.04)'
                                                 }}
                                             >
@@ -857,7 +897,8 @@ const Dashboard = () => {
                                                     </Box>
                                                 </Box>
                                             </Paper>
-                                        ))}
+                                            );
+                                        })}
                                     </Box>
 
                                     {/* Table View (Mobile & Desktop) */}
@@ -900,10 +941,19 @@ const Dashboard = () => {
                                                     </TableRow>
                                                 </TableHead>
                                                 <TableBody>
-                                                    {selectedReg.players.map((player, i) => (
-                                                        <TableRow key={i} sx={{ '&:hover': { bgcolor: '#f8fafc' } }}>
-                                                            <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: 600 }}>{player.playerName}</TableCell>
-                                                            <TableCell sx={{ whiteSpace: 'nowrap' }}>{player.mobileNo}</TableCell>
+                                                    {selectedReg.players.map((player, i) => {
+                                                        const isRegistered = isPlayerRegistered(player);
+                                                        const rowTextColor = isRegistered ? '#198754' : '#ffc107';
+                                                        return (
+                                                        <TableRow
+                                                            key={i}
+                                                            sx={{
+                                                                '& td': { color: rowTextColor, fontWeight: 600 },
+                                                                '&:hover': { bgcolor: '#f8fafc' }
+                                                            }}
+                                                        >
+                                                            <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: 700 }}>{player.playerName}</TableCell>
+                                                            <TableCell sx={{ whiteSpace: 'nowrap' }}>{player.mobileNo || 'N/A'}</TableCell>
                                                             <TableCell sx={{ whiteSpace: 'nowrap' }}>{player.gender}</TableCell>
                                                             <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatDateDDMMYYYY(player.dob)}</TableCell>
                                                             <TableCell sx={{ whiteSpace: 'nowrap' }}>{player.transportMode} {player.transportNumber ? `(${player.transportNumber})` : ''}</TableCell>
@@ -911,7 +961,8 @@ const Dashboard = () => {
                                                             <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatDateDDMMYYYY(player.departureDate)} <br /> <small>{player.departureTime}</small></TableCell>
                                                             <TableCell sx={{ whiteSpace: 'nowrap' }}>{player.accommodation}</TableCell>
                                                         </TableRow>
-                                                    ))}
+                                                        );
+                                                    })}
                                                 </TableBody>
                                             </Table>
                                         </TableContainer>
@@ -982,11 +1033,15 @@ const Dashboard = () => {
                                     {/* Cards View (Mobile & Desktop) */}
                                     <Box sx={{ 
                                         display: coachViewMode === 'cards' ? 'grid' : 'none', 
-                                        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' }, 
+                                        gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))' }, 
                                         gap: 1.5, 
-                                        mb: 3 
+                                        mb: 3,
+                                        width: '100%',
+                                        minWidth: 0
                                     }}>
-                                        {selectedReg.coaches.map((coach, i) => (
+                                        {selectedReg.coaches.map((coach, i) => {
+                                            const isRegistered = isCoachRegistered(coach);
+                                            return (
                                             <Paper
                                                 key={i}
                                                 variant="outlined"
@@ -994,7 +1049,8 @@ const Dashboard = () => {
                                                     p: 1.5,
                                                     borderRadius: 2,
                                                     bgcolor: '#f8fafc',
-                                                    borderColor: '#e2e8f0',
+                                                    border: '2px solid',
+                                                    borderColor: isRegistered ? '#198754' : '#ffc107',
                                                     boxShadow: '0 1px 3px rgba(0,0,0,0.04)'
                                                 }}
                                             >
@@ -1047,7 +1103,8 @@ const Dashboard = () => {
                                                     </Box>
                                                 </Box>
                                             </Paper>
-                                        ))}
+                                            );
+                                        })}
                                     </Box>
 
                                     {/* Table View (Mobile & Desktop) */}
@@ -1088,17 +1145,27 @@ const Dashboard = () => {
                                                     </TableRow>
                                                 </TableHead>
                                                 <TableBody>
-                                                    {selectedReg.coaches.map((coach, i) => (
-                                                        <TableRow key={i} sx={{ '&:hover': { bgcolor: '#f8fafc' } }}>
-                                                            <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: 600 }}>{coach.name}</TableCell>
+                                                    {selectedReg.coaches.map((coach, i) => {
+                                                        const isRegistered = isCoachRegistered(coach);
+                                                        const rowTextColor = isRegistered ? '#198754' : '#ffc107';
+                                                        return (
+                                                        <TableRow
+                                                            key={i}
+                                                            sx={{
+                                                                '& td': { color: rowTextColor, fontWeight: 600 },
+                                                                '&:hover': { bgcolor: '#f8fafc' }
+                                                            }}
+                                                        >
+                                                            <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: 700 }}>{coach.name}</TableCell>
                                                             <TableCell sx={{ whiteSpace: 'nowrap' }}>{coach.role}</TableCell>
-                                                            <TableCell sx={{ whiteSpace: 'nowrap' }}>{coach.mobileNo}</TableCell>
+                                                            <TableCell sx={{ whiteSpace: 'nowrap' }}>{coach.mobileNo || 'N/A'}</TableCell>
                                                             <TableCell sx={{ whiteSpace: 'nowrap' }}>{coach.mailId}</TableCell>
                                                             <TableCell sx={{ whiteSpace: 'nowrap' }}>{coach.gender}</TableCell>
                                                             <TableCell sx={{ whiteSpace: 'nowrap' }}>{coach.foodType}</TableCell>
                                                             <TableCell sx={{ whiteSpace: 'nowrap' }}>{coach.accommodation}</TableCell>
                                                         </TableRow>
-                                                    ))}
+                                                        );
+                                                    })}
                                                 </TableBody>
                                             </Table>
                                         </TableContainer>

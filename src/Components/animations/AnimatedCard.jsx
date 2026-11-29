@@ -81,6 +81,9 @@ export const AnimatedCard = forwardRef(({
     const baseStyle = {
         display: 'flex',
         flexDirection: 'column',
+        width: '100%',
+        minWidth: 0,
+        boxSizing: 'border-box',
         ...style,
         ...(hoverEffect ? { cursor: 'pointer' } : {})
     };

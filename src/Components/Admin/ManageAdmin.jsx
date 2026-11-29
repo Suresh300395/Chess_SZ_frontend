@@ -119,7 +119,7 @@ const ManageAdmin = () => {
         setMappingAdmin(admin);
         const current = Array.isArray(admin.allowedModules) && admin.allowedModules.length > 0
             ? admin.allowedModules
-            : ['dashboard', 'organizing-committee', 'players-mapping', 'hostel-provision', 'food-tokens', 'caution-deposite', 'manage-live-board'];
+            : ['dashboard', 'organizing-committee', 'players-mapping', 'hostel-provision', 'food-tokens', 'caution-deposite', 'payments', 'manage-live-board'];
         setSelectedModules(current);
         setMappingModalOpen(true);
     };
@@ -338,13 +338,17 @@ const ManageAdmin = () => {
                                 No admins found.
                             </Box>
                         ) : (
-                            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' }, gap: 2 }}>
+                            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' }, gap: 2, width: '100%', minWidth: 0 }}>
                                 {admins.map((admin, index) => (
-                                    <AnimatedCard key={admin._id} delay={Math.min(index * 0.05, 0.25)} style={{ height: '100%', width: '100%' }}>
+                                    <AnimatedCard key={admin._id} delay={Math.min(index * 0.05, 0.25)} style={{ height: '100%', width: '100%', minWidth: 0 }}>
                                             <Card
                                                 variant="outlined"
                                                 sx={{
                                                     height: '100%',
+                                                    width: '100%',
+                                                    minWidth: 0,
+                                                    p: '0 !important',
+                                                    boxSizing: 'border-box',
                                                     borderRadius: 2.5,
                                                     border: '1px solid #e2e8f0',
                                                     boxShadow: '0 2px 6px rgba(0,0,0,0.03)',

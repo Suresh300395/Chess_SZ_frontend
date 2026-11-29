@@ -1,5 +1,5 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 const BASE_PATH = '/chess-men/'
@@ -74,7 +74,14 @@ const baseRedirectPlugin = () => ({
 })
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const isPaymentTesting = String(env.PAYMENT_TESTING || env.VITE_PAYMENT_TESTING || '').trim().toLowerCase() === 'true';
+
+  return {
+  define: {
+    __PAYMENT_TESTING__: JSON.stringify(isPaymentTesting)
+  },
   plugins: [
     react(),
     baseRedirectPlugin(),
@@ -227,4 +234,5 @@ export default defineConfig({
       'www.tournament.adityauniversity.in'
     ]
   }
+  };
 })

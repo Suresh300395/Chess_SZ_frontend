@@ -41,7 +41,7 @@ export const AnimatedPage = forwardRef(({
         <motion.div
             ref={ref}
             className={`animated-page ${className}`.trim()}
-            style={{ width: '100%', ...style }}
+            style={{ width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', ...style }}
             variants={variants}
             initial="hidden"
             animate="visible"

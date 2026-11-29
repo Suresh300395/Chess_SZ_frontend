@@ -163,10 +163,13 @@ const UniversityMaster = () => {
                 reconnectionAttempts: 5,
                 reconnectionDelay: 1000
             });
-            socket.on('universityUpdated', () => {
+            const refreshAll = () => {
                 fetchUniversities();
                 fetchStats();
-            });
+            };
+            socket.on('universityUpdated', refreshAll);
+            socket.on('playerMappingUpdated', refreshAll);
+            socket.on('dataUpdated', refreshAll);
             socket.on('connect_error', () => {
                 // Connection retry handled gracefully
             });
@@ -607,13 +610,21 @@ const UniversityMaster = () => {
             {/* 2. Top Metric Cards */}
             <Box sx={{
                 display: 'grid',
-                gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' },
-                gap: { xs: 2, sm: 2.5, md: 3 },
+                gridTemplateColumns: {
+                    xs: 'minmax(0, 1fr)',
+                    sm: 'repeat(2, minmax(0, 1fr))',
+                    md: 'repeat(2, minmax(0, 1fr))',
+                    lg: 'repeat(4, minmax(0, 1fr))'
+                },
+                gap: { xs: 1.5, sm: 2, xl: 2.5 },
                 width: '100%',
+                maxWidth: '100%',
+                minWidth: 0,
+                boxSizing: 'border-box',
                 mb: 4
             }}>
                 {statCards.map((stat, index) => (
-                    <AnimatedCard key={index} delay={index * 0.08} style={{ height: '100%', width: '100%' }}>
+                    <AnimatedCard key={index} delay={index * 0.08} style={{ height: '100%', width: '100%', minWidth: 0 }}>
                         <Card
                             sx={{
                                 position: 'relative',
@@ -624,6 +635,10 @@ const UniversityMaster = () => {
                                 boxShadow: '0 2px 12px rgba(15, 23, 42, 0.04)',
                                 transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
                                 height: '100%',
+                                width: '100%',
+                                minWidth: 0,
+                                p: '0 !important',
+                                boxSizing: 'border-box',
                                 '&:hover': {
                                     transform: 'translateY(-3px)',
                                     boxShadow: '0 10px 24px rgba(15, 23, 42, 0.08)',
@@ -631,24 +646,6 @@ const UniversityMaster = () => {
                                 }
                             }}
                         >
-                            {/* Corner Category Badge (Pinned to top-right corner) */}
-                            <Chip
-                                label={stat.badge}
-                                size="small"
-                                sx={{
-                                    position: 'absolute',
-                                    top: 12,
-                                    right: 12,
-                                    bgcolor: stat.badgeBg,
-                                    color: stat.badgeColor,
-                                    fontWeight: 600,
-                                    fontSize: '0.72rem',
-                                    height: '22px',
-                                    borderRadius: '6px',
-                                    zIndex: 1
-                                }}
-                            />
-
                             {/* Subtle decorative watermark icon in bottom-right corner */}
                             <Box sx={{
                                 position: 'absolute',
@@ -663,12 +660,53 @@ const UniversityMaster = () => {
                                 {stat.bgIcon}
                             </Box>
 
-                            <CardContent sx={{ py: 2, pr: 2, pl: 2, '&:last-child': { pb: 2 } }}>
-                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 1.5 }}>
+                            <CardContent sx={{
+                                p: { xs: 2, sm: 2, lg: 1.75, xl: 2.25 },
+                                '&:last-child': { pb: { xs: 2, sm: 2, lg: 1.75, xl: 2.25 } },
+                                height: '100%',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                justifyContent: 'space-between',
+                                boxSizing: 'border-box',
+                                position: 'relative',
+                                zIndex: 1
+                            }}>
+                                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1, mb: 1.25 }}>
+                                    <Typography
+                                        variant="caption"
+                                        sx={{
+                                            color: '#64748b',
+                                            fontWeight: 700,
+                                            fontSize: { xs: '0.72rem', lg: '0.7rem', xl: '0.75rem' },
+                                            letterSpacing: '0.4px',
+                                            textTransform: 'uppercase',
+                                            lineHeight: 1.3,
+                                            minWidth: 0,
+                                            wordBreak: 'break-word'
+                                        }}
+                                    >
+                                        {stat.title}
+                                    </Typography>
+                                    <Chip
+                                        label={stat.badge}
+                                        size="small"
+                                        sx={{
+                                            bgcolor: stat.badgeBg,
+                                            color: stat.badgeColor,
+                                            fontWeight: 600,
+                                            fontSize: '0.7rem',
+                                            height: '22px',
+                                            borderRadius: '6px',
+                                            flexShrink: 0
+                                        }}
+                                    />
+                                </Box>
+
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1.5, xl: 2 }, mb: 1.25, minWidth: 0 }}>
                                     {/* Icon badge */}
                                     <Box sx={{
-                                        width: 52,
-                                        height: 52,
+                                        width: { xs: 44, sm: 46, xl: 52 },
+                                        height: { xs: 44, sm: 46, xl: 52 },
                                         borderRadius: '12px',
                                         background: stat.gradient,
                                         boxShadow: `0 4px 12px ${stat.shadow}`,
@@ -682,30 +720,14 @@ const UniversityMaster = () => {
                                         {stat.icon}
                                     </Box>
 
-                                    <Box>
-                                        {/* Title */}
-                                        <Typography
-                                            variant="caption"
-                                            sx={{
-                                                color: '#64748b',
-                                                fontWeight: 600,
-                                                fontSize: '0.75rem',
-                                                letterSpacing: '0.5px',
-                                                textTransform: 'uppercase',
-                                                display: 'block',
-                                                mb: 0.5
-                                            }}
-                                        >
-                                            {stat.title}
-                                        </Typography>
-
+                                    <Box sx={{ minWidth: 0, flex: 1 }}>
                                         {/* Enforced Counter Number */}
                                         <Typography
                                             sx={{
                                                 fontWeight: 800,
                                                 color: '#0f172a',
-                                                fontSize: { xs: '1.8rem', md: '2.1rem' },
-                                                lineHeight: 1
+                                                fontSize: { xs: '1.6rem', sm: '1.75rem', lg: '1.65rem', xl: '2rem' },
+                                                lineHeight: 1.1
                                             }}
                                         >
                                             {stat.count}
@@ -718,9 +740,10 @@ const UniversityMaster = () => {
                                     variant="caption"
                                     sx={{
                                         color: '#94a3b8',
-                                        fontSize: '0.8rem',
+                                        fontSize: { xs: '0.75rem', xl: '0.8rem' },
                                         fontWeight: 500,
-                                        display: 'block'
+                                        display: 'block',
+                                        lineHeight: 1.35
                                     }}
                                 >
                                     {stat.subtitle}
@@ -845,14 +868,18 @@ const UniversityMaster = () => {
                                                 )}
                                             </TableCell>
 
-                                            {/* Registered Players Count */}
+                                            {/* Registered / Mapped Players Count */}
                                             <TableCell sx={{ py: 1.5, textAlign: 'center' }}>
                                                 {(uni.registeredPlayerCount ?? uni.registeredTeamCount) > 0 ? (
-                                                    <Chip
-                                                        size="small"
-                                                        label={`${uni.registeredPlayerCount ?? uni.registeredTeamCount} Player(s)`}
-                                                        sx={{ bgcolor: '#dbeafe', color: '#1e40af', fontWeight: 700, fontSize: '11px' }}
-                                                    />
+                                                    <Tooltip
+                                                        title={`Mapped: ${uni.mappedPlayerCount ?? 0} | Registered: ${uni.actualRegisteredPlayerCount ?? 0}`}
+                                                    >
+                                                        <Chip
+                                                            size="small"
+                                                            label={`${uni.registeredPlayerCount ?? uni.registeredTeamCount} Player(s)`}
+                                                            sx={{ bgcolor: '#dbeafe', color: '#1e40af', fontWeight: 700, fontSize: '11px' }}
+                                                        />
+                                                    </Tooltip>
                                                 ) : (
                                                     <Typography variant="caption" sx={{ color: '#94a3b8' }}>0</Typography>
                                                 )}

@@ -126,6 +126,12 @@ export const registrationAPI = {
             body: JSON.stringify(payload),
         }),
 
+    calculateMealAmount: (payload) =>
+        apiFetch('/registration/calculate-meal-amount', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+
     searchUniversities: (query, signal) =>
         apiFetch(`/registration/search-universities?q=${encodeURIComponent(query)}`, { signal }),
 
@@ -218,6 +224,21 @@ export const foodTokenAPI = {
         }, true),
     issueDay: (data) =>
         apiFetch('/food-tokens/issue-day', {
+            method: 'POST',
+            body: JSON.stringify(data),
+        }, true),
+    confirmPayment: (data) =>
+        apiFetch('/food-tokens/confirm-payment', {
+            method: 'POST',
+            body: JSON.stringify(data),
+        }, true),
+    confirmOfflinePayment: (data) =>
+        apiFetch('/food-tokens/confirm-offline-payment', {
+            method: 'POST',
+            body: JSON.stringify(data),
+        }, true),
+    generatePlayerTokens: (data) =>
+        apiFetch('/food-tokens/generate-player-tokens', {
             method: 'POST',
             body: JSON.stringify(data),
         }, true),
@@ -376,6 +397,51 @@ export const universityMasterAPI = {
         const qs = query.toString();
         return apiFetch(`/universities/export${qs ? `?${qs}` : ''}`, {}, true);
     }
+};
+
+// Player Mapping APIs
+export const playerMappingAPI = {
+    getAll: () => apiFetch('/player-mapping', {}, true),
+
+    bulkImport: (payload) =>
+        apiFetch('/player-mapping/import', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        }, true),
+
+    syncWithRegistrations: () =>
+        apiFetch('/player-mapping/sync', {
+            method: 'POST'
+        }, true),
+
+    deleteMapping: (id) =>
+        apiFetch(`/player-mapping/${encodeURIComponent(id)}`, {
+            method: 'DELETE'
+        }, true),
+
+    deleteUniversityMappings: (normalizedName) =>
+        apiFetch(`/player-mapping/university/${encodeURIComponent(normalizedName)}`, {
+            method: 'DELETE'
+        }, true),
+
+    getTemplateUrl: () => `${API_BASE}/player-mapping/template`
+};
+
+// Payment Gateway APIs
+export const paymentAPI = {
+    createOrder: (payload) =>
+        apiFetch('/payments/create-order', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        }),
+
+    verifyPayment: (payload) =>
+        apiFetch('/payments/verify', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        }),
+
+    getAll: () => apiFetch('/payments/all', {}, true)
 };
 
 export default apiFetch;

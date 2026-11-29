@@ -106,15 +106,12 @@ const HostelProvision = () => {
     // Raw registrations list to access full registration objects (including cautionDeposit)
     const [rawRegistrations, setRawRegistrations] = useState([]);
 
-    // Caution Deposit state for Step 3 in bulk modal
+    // Caution Deposit state for Step 3 in bulk modal (Applies to Teams/Players)
     const [cautionPaidByPersonId, setCautionPaidByPersonId] = useState('');
     const [cautionPaymentMode, setCautionPaymentMode] = useState('Cash');
     const [cautionDepositAmount, setCautionDepositAmount] = useState('2000');
-    const [coachCautionAmounts, setCoachCautionAmounts] = useState({});
     const [cautionSubmitting, setCautionSubmitting] = useState(false);
     const [cautionReceiptModalOpen, setCautionReceiptModalOpen] = useState(false);
-    const [selectedCoachReceipt, setSelectedCoachReceipt] = useState(null);
-    const [coachCautionSubmittingId, setCoachCautionSubmittingId] = useState(null);
 
     // Unassign confirmation dialog
     const [unassignDialogOpen, setUnassignDialogOpen] = useState(false);
@@ -213,6 +210,11 @@ const HostelProvision = () => {
                 data.forEach(reg => {
                     if (reg.players && Array.isArray(reg.players)) {
                         reg.players.forEach(player => {
+                            const hasMobile = Boolean(player.mobileNo && String(player.mobileNo).trim());
+                            const hasFoodChoice = player.foodWilling === 'Yes' || player.foodWilling === 'No';
+                            const hasLoginCreds = Boolean(player.hasLoginCredentials);
+                            if (!hasMobile || !hasFoodChoice || !hasLoginCreds) return;
+
                             list.push({
                                 registrationId: reg._id,
                                 id: player._id || Math.random().toString(),
@@ -220,7 +222,9 @@ const HostelProvision = () => {
                                 role: 'Player',
                                 university: reg.universityName,
                                 gender: player.gender || 'Not Specified',
-                                phone: player.mobileNo || 'N/A',
+                                phone: String(player.mobileNo).trim(),
+                                foodWilling: player.foodWilling,
+                                hasLoginCredentials: true,
                                 accommodation: player.accommodation || 'No',
                                 roomAllocation: (player.roomAllocation && player.roomAllocation.roomNumber) ? player.roomAllocation : null
                             });
@@ -228,6 +232,12 @@ const HostelProvision = () => {
                     }
                     if (reg.coaches && Array.isArray(reg.coaches)) {
                         reg.coaches.forEach(coach => {
+                            const hasMobile = Boolean(coach.mobileNo && String(coach.mobileNo).trim());
+                            const hasFoodChoice = Boolean(coach.foodType && String(coach.foodType).trim()) ||
+                                coach.foodWilling === 'Yes' || coach.foodWilling === 'No';
+                            const hasLoginCreds = Boolean(coach.hasLoginCredentials);
+                            if (!hasMobile || !hasFoodChoice || !hasLoginCreds) return;
+
                             list.push({
                                 registrationId: reg._id,
                                 id: coach._id || Math.random().toString(),
@@ -235,7 +245,9 @@ const HostelProvision = () => {
                                 role: coach.role || 'Coach',
                                 university: reg.universityName,
                                 gender: coach.gender || 'Not Specified',
-                                phone: coach.mobileNo || 'N/A',
+                                phone: String(coach.mobileNo).trim(),
+                                foodWilling: coach.foodWilling || coach.foodType || '',
+                                hasLoginCredentials: true,
                                 accommodation: coach.accommodation || 'No',
                                 roomAllocation: (coach.roomAllocation && coach.roomAllocation.roomNumber) ? coach.roomAllocation : null
                             });
@@ -445,15 +457,20 @@ const HostelProvision = () => {
                 )
             );
 
-            toast.success(`Successfully vacated rooms for ${selectedMembers.length} participant(s) of ${selectedUniName}! Redirecting to Caution Deposit refund...`);
+            if (activeTab === 'Players') {
+                toast.success(`Successfully vacated rooms for ${selectedMembers.length} participant(s) of ${selectedUniName}! Redirecting to Caution Deposit refund...`);
+            } else {
+                toast.success(`Successfully vacated rooms for ${selectedMembers.length} coach/manager(s) of ${selectedUniName}!`);
+            }
             
             await fetchRegistrations();
 
             setVacateDialogOpen(false);
             setManageUniModalOpen(false);
 
-            const targetTab = activeTab === 'Players' ? 'team' : 'coach';
-            navigate(`/admin/caution-deposite?search=${encodeURIComponent(selectedUniName)}&tab=${targetTab}`);
+            if (activeTab === 'Players') {
+                navigate(`/admin/caution-deposite?search=${encodeURIComponent(selectedUniName)}`);
+            }
         } catch (err) {
             console.error('Error vacating rooms:', err);
             toast.error('Failed to vacate rooms. Please try again.');
@@ -1052,70 +1069,6 @@ const HostelProvision = () => {
         }
     };
 
-    // Handle Manual Coach Caution Deposit Payment (Step 3)
-    const handlePayCoachCautionDeposit = async (coach) => {
-        if (!bulkSelectedUniversity || !currentRegistration) return;
-        setCoachCautionSubmittingId(coach._id);
-        const enteredAmt = Number(coachCautionAmounts[coach._id] !== undefined ? coachCautionAmounts[coach._id] : 2000);
-        if (!enteredAmt || enteredAmt <= 0) {
-            toast.error('Please enter a valid caution deposit amount');
-            setCoachCautionSubmittingId(null);
-            return;
-        }
-        try {
-            const payload = {
-                registrationId: currentRegistration._id,
-                universityName: bulkSelectedUniversity,
-                coachId: coach._id,
-                paidBy: {
-                    personId: coach._id,
-                    name: coach.name,
-                    role: coach.role || 'Coach',
-                    phone: coach.mobileNo || coach.phone || '',
-                    roomNumber: coach.roomAllocation?.roomNumber || ''
-                },
-                amount: enteredAmt,
-                paymentMode: 'Cash',
-                notes: 'Coach caution deposit collected at hostel desk'
-            };
-
-            const res = await registrationAPI.payCautionDeposit(payload);
-            const data = await res.json();
-            if (res.ok) {
-                toast.success(`Caution deposit of ₹${enteredAmt.toLocaleString('en-IN')} recorded for Coach ${coach.name}!`);
-                await fetchRegistrations();
-            } else {
-                toast.error(data.message || 'Failed to record coach caution deposit');
-            }
-        } catch (err) {
-            console.error('Error recording coach caution deposit:', err);
-            toast.error('Error recording coach caution deposit');
-        } finally {
-            setCoachCautionSubmittingId(null);
-        }
-    };
-
-    // Handle Reset Coach Caution Deposit (Step 3)
-    const handleResetCoachCautionDeposit = async (coach) => {
-        if (!bulkSelectedUniversity || !currentRegistration) return;
-        try {
-            const res = await registrationAPI.resetCautionDeposit({
-                registrationId: currentRegistration._id,
-                universityName: bulkSelectedUniversity,
-                coachId: coach._id
-            });
-            if (res.ok) {
-                toast.info(`Caution deposit reset for Coach ${coach.name}`);
-                await fetchRegistrations();
-            } else {
-                toast.error('Failed to reset coach caution deposit');
-            }
-        } catch (err) {
-            console.error('Error resetting coach caution deposit:', err);
-            toast.error('Failed to reset coach caution deposit');
-        }
-    };
-
     // Handle Saving Room Allocation
     const handleSaveAllocation = async () => {
         if (!selectedRoom) {
@@ -1211,15 +1164,32 @@ const HostelProvision = () => {
             </Box>
 
             {/* Quick Stats Banner */}
-            <Box key={activeTab} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' }, gap: 2, mb: 3, width: '100%' }}>
+            <Box
+                key={activeTab}
+                sx={{
+                    display: 'grid',
+                    gridTemplateColumns: {
+                        xs: 'minmax(0, 1fr)',
+                        sm: 'repeat(2, minmax(0, 1fr))',
+                        md: 'repeat(2, minmax(0, 1fr))',
+                        lg: 'repeat(4, minmax(0, 1fr))'
+                    },
+                    gap: { xs: 1.5, sm: 2, xl: 2.5 },
+                    mb: 3,
+                    width: '100%',
+                    maxWidth: '100%',
+                    minWidth: 0,
+                    boxSizing: 'border-box'
+                }}
+            >
                 {[
                         {
                             title: `Total ${activeTab}`,
                             count: stats.total,
                             subtitle: 'Total Enrolled',
                             badge: 'Total',
-                            icon: <GroupsIcon sx={{ fontSize: 26, color: '#ffffff' }} />,
-                            bgIcon: <GroupsIcon sx={{ fontSize: 90, color: '#0b5299' }} />,
+                            icon: <GroupsIcon sx={{ fontSize: 24, color: '#ffffff' }} />,
+                            bgIcon: <GroupsIcon sx={{ fontSize: 84, color: '#0b5299' }} />,
                             gradient: 'linear-gradient(135deg, #0b5299 0%, #1e40af 100%)',
                             shadow: 'rgba(11, 82, 153, 0.22)',
                             bgGradient: 'linear-gradient(145deg, #ffffff 0%, #f0f7ff 100%)',
@@ -1233,8 +1203,8 @@ const HostelProvision = () => {
                             count: stats.requestedAcc,
                             subtitle: 'Rooms Requested',
                             badge: 'Requested',
-                            icon: <HotelIcon sx={{ fontSize: 26, color: '#ffffff' }} />,
-                            bgIcon: <HotelIcon sx={{ fontSize: 90, color: '#059669' }} />,
+                            icon: <HotelIcon sx={{ fontSize: 24, color: '#ffffff' }} />,
+                            bgIcon: <HotelIcon sx={{ fontSize: 84, color: '#059669' }} />,
                             gradient: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
                             shadow: 'rgba(5, 150, 105, 0.22)',
                             bgGradient: 'linear-gradient(145deg, #ffffff 0%, #f6fdf9 100%)',
@@ -1248,8 +1218,8 @@ const HostelProvision = () => {
                             count: stats.mappedCount,
                             subtitle: 'Allocated Rooms',
                             badge: 'Allocated',
-                            icon: <HowToRegIcon sx={{ fontSize: 26, color: '#ffffff' }} />,
-                            bgIcon: <HowToRegIcon sx={{ fontSize: 90, color: '#2563eb' }} />,
+                            icon: <HowToRegIcon sx={{ fontSize: 24, color: '#ffffff' }} />,
+                            bgIcon: <HowToRegIcon sx={{ fontSize: 84, color: '#2563eb' }} />,
                             gradient: 'linear-gradient(135deg, #2563eb 0%, #3b82f6 100%)',
                             shadow: 'rgba(37, 99, 235, 0.22)',
                             bgGradient: 'linear-gradient(145deg, #ffffff 0%, #eff6ff 100%)',
@@ -1263,8 +1233,8 @@ const HostelProvision = () => {
                             count: stats.pendingCount,
                             subtitle: 'Yet To Be Allocated',
                             badge: 'Pending',
-                            icon: <MeetingRoomIcon sx={{ fontSize: 26, color: '#ffffff' }} />,
-                            bgIcon: <MeetingRoomIcon sx={{ fontSize: 90, color: '#d97706' }} />,
+                            icon: <MeetingRoomIcon sx={{ fontSize: 24, color: '#ffffff' }} />,
+                            bgIcon: <MeetingRoomIcon sx={{ fontSize: 84, color: '#d97706' }} />,
                             gradient: 'linear-gradient(135deg, #d97706 0%, #f59e0b 100%)',
                             shadow: 'rgba(217, 119, 6, 0.22)',
                             bgGradient: 'linear-gradient(145deg, #ffffff 0%, #fffbeb 100%)',
@@ -1274,7 +1244,7 @@ const HostelProvision = () => {
                             badgeColor: '#b45309'
                         }
                     ].map((stat, index) => (
-                        <AnimatedCard key={index} delay={index * 0.07} style={{ height: '100%', width: '100%' }}>
+                        <AnimatedCard key={index} delay={index * 0.07} style={{ height: '100%', width: '100%', minWidth: 0 }}>
                             <Card
                                 sx={{
                                     position: 'relative',
@@ -1285,6 +1255,10 @@ const HostelProvision = () => {
                                     boxShadow: '0 2px 12px rgba(15, 23, 42, 0.04)',
                                     transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
                                     height: '100%',
+                                    width: '100%',
+                                    minWidth: 0,
+                                    p: '0 !important',
+                                    boxSizing: 'border-box',
                                     '&:hover': {
                                         transform: 'translateY(-3px)',
                                         boxShadow: '0 10px 24px rgba(15, 23, 42, 0.08)',
@@ -1292,24 +1266,6 @@ const HostelProvision = () => {
                                     }
                                 }}
                             >
-                                {/* Corner Category Badge (Pinned to top-right corner) */}
-                                <Chip
-                                    label={stat.badge}
-                                    size="small"
-                                    sx={{
-                                        position: 'absolute',
-                                        top: 12,
-                                        right: 12,
-                                        bgcolor: stat.badgeBg,
-                                        color: stat.badgeColor,
-                                        fontWeight: 600,
-                                        fontSize: '0.72rem',
-                                        height: '22px',
-                                        borderRadius: '6px',
-                                        zIndex: 1
-                                    }}
-                                />
-
                                 {/* Subtle decorative watermark icon in bottom-right corner */}
                                 <Box sx={{
                                     position: 'absolute',
@@ -1324,12 +1280,53 @@ const HostelProvision = () => {
                                     {stat.bgIcon}
                                 </Box>
 
-                                <CardContent sx={{ py: 2, pr: 2, pl: 1.25, '&:last-child': { pb: 2 } }}>
-                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2.5, mb: 1.5 }}>
+                                <CardContent sx={{
+                                    p: { xs: 2, sm: 2, lg: 1.75, xl: 2.25 },
+                                    '&:last-child': { pb: { xs: 2, sm: 2, lg: 1.75, xl: 2.25 } },
+                                    height: '100%',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    justifyContent: 'space-between',
+                                    boxSizing: 'border-box',
+                                    position: 'relative',
+                                    zIndex: 1
+                                }}>
+                                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1, mb: 1.25 }}>
+                                        <Typography
+                                            variant="caption"
+                                            sx={{
+                                                color: '#64748b',
+                                                fontWeight: 700,
+                                                fontSize: { xs: '0.72rem', lg: '0.7rem', xl: '0.75rem' },
+                                                letterSpacing: '0.4px',
+                                                textTransform: 'uppercase',
+                                                lineHeight: 1.3,
+                                                minWidth: 0,
+                                                wordBreak: 'break-word'
+                                            }}
+                                        >
+                                            {stat.title}
+                                        </Typography>
+                                        <Chip
+                                            label={stat.badge}
+                                            size="small"
+                                            sx={{
+                                                bgcolor: stat.badgeBg,
+                                                color: stat.badgeColor,
+                                                fontWeight: 600,
+                                                fontSize: '0.7rem',
+                                                height: '22px',
+                                                borderRadius: '6px',
+                                                flexShrink: 0
+                                            }}
+                                        />
+                                    </Box>
+
+                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1.5, xl: 2 }, mb: 1.25, minWidth: 0 }}>
                                         {/* Icon badge */}
                                         <Box sx={{
-                                            width: 52,
-                                            height: 52,
+                                            width: { xs: 44, sm: 46, xl: 52 },
+                                            height: { xs: 44, sm: 46, xl: 52 },
                                             borderRadius: '12px',
                                             background: stat.gradient,
                                             boxShadow: `0 4px 12px ${stat.shadow}`,
@@ -1343,27 +1340,13 @@ const HostelProvision = () => {
                                             {stat.icon}
                                         </Box>
 
-                                        <Box>
-                                            <Typography
-                                                variant="caption"
-                                                sx={{
-                                                    color: '#64748b',
-                                                    fontWeight: 600,
-                                                    fontSize: '0.75rem',
-                                                    letterSpacing: '0.5px',
-                                                    textTransform: 'uppercase',
-                                                    display: 'block',
-                                                    mb: 0.5
-                                                }}
-                                            >
-                                                {stat.title}
-                                            </Typography>
+                                        <Box sx={{ minWidth: 0, flex: 1 }}>
                                             <Typography
                                                 sx={{
                                                     fontWeight: 800,
                                                     color: '#0f172a',
-                                                    fontSize: { xs: '2rem', md: '2.2rem' },
-                                                    lineHeight: 1
+                                                    fontSize: { xs: '1.6rem', sm: '1.75rem', lg: '1.65rem', xl: '2rem' },
+                                                    lineHeight: 1.1
                                                 }}
                                             >
                                                 {stat.count}
@@ -1376,9 +1359,10 @@ const HostelProvision = () => {
                                         variant="caption"
                                         sx={{
                                             color: '#94a3b8',
-                                            fontSize: '0.8rem',
+                                            fontSize: { xs: '0.75rem', xl: '0.8rem' },
                                             fontWeight: 500,
-                                            display: 'block'
+                                            display: 'block',
+                                            lineHeight: 1.35
                                         }}
                                     >
                                         {stat.subtitle}
@@ -1531,7 +1515,7 @@ const HostelProvision = () => {
                                         </Typography>
                                     </Paper>
                                 ) : (
-                                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' }, gap: 2 }}>
+                                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' }, gap: 2, width: '100%', minWidth: 0 }}>
                                         {searchResults.map((person, index) => (
                                             <Card
                                                 key={person.id}
@@ -1543,6 +1527,10 @@ const HostelProvision = () => {
                                                     transition: 'all 0.2s ease',
                                                     display: 'flex',
                                                     flexDirection: 'column',
+                                                    width: '100%',
+                                                    minWidth: 0,
+                                                    p: '0 !important',
+                                                    boxSizing: 'border-box',
                                                     '&:hover': {
                                                         boxShadow: '0 6px 16px rgba(11,82,153,0.1)',
                                                         borderColor: '#93c5fd'
@@ -2007,7 +1995,7 @@ const HostelProvision = () => {
                     </TableContainer>
                 ) : (
                     /* Cards View */
-                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' }, gap: 2.5 }}>
+                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' }, gap: 2.5, width: '100%', minWidth: 0 }}>
                         {mappedByUniversity.map((uniGroup) => {
                             const assignedRooms = [...new Set(uniGroup.members.map(m => m.roomAllocation?.roomNumber).filter(Boolean))];
                             const count = uniGroup.members.length;
@@ -3805,202 +3793,6 @@ const HostelProvision = () => {
                         </Paper>
                     )}
 
-                    {/* 2. COACHES / MANAGERS TAB: Show Only Coaches Caution Deposit */}
-                    {modalActiveTab === 'Coaches / Managers' && currentRegistration?.coaches && currentRegistration.coaches.length > 0 && (allAllottedCoaches.length > 0 || currentRegistration.coaches.some(c => c.cautionDeposit?.paid)) && (
-                        <Paper
-                            variant="outlined"
-                            sx={{
-                                mt: 2.5,
-                                p: 2.5,
-                                borderRadius: 2.5,
-                                bgcolor: '#ffffff',
-                                border: '1.5px solid #cbd5e1',
-                                boxShadow: '0 2px 8px rgba(0,0,0,0.03)'
-                            }}
-                        >
-                            {/* Header */}
-                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, flexWrap: 'wrap', gap: 1 }}>
-                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
-                                    <Box sx={{
-                                        width: 36,
-                                        height: 36,
-                                        borderRadius: 2,
-                                        bgcolor: '#eff6ff',
-                                        color: '#0b5299',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center'
-                                    }}>
-                                        <PersonIcon sx={{ fontSize: 22 }} />
-                                    </Box>
-                                    <Box>
-                                        <Typography sx={{ fontWeight: 700, color: '#0f172a', fontSize: '1rem', lineHeight: 1.2 }}>
-                                            Step 3: Coaches Caution Deposit (Manual Cash Collection)
-                                        </Typography>
-                                        <Typography variant="caption" sx={{ color: '#64748b' }}>
-                                            Collect refundable security deposit in cash at hostel desk for room-allotted coaches
-                                        </Typography>
-                                    </Box>
-                                </Box>
-                                <Chip
-                                    size="small"
-                                    label={`${currentRegistration.coaches.filter(c => c.cautionDeposit?.paid).length}/${currentRegistration.coaches.length} Coaches Paid`}
-                                    sx={{ height: 24, fontSize: '12px', fontWeight: 700, bgcolor: '#eff6ff', color: '#1d4ed8' }}
-                                />
-                            </Box>
-
-                            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-                                {currentRegistration.coaches.map(coach => {
-                                    const isPaid = coach.cautionDeposit?.paid;
-                                    const isRefunded = coach.cautionDeposit?.refundStatus === 'Refunded';
-                                    const hasRoom = coach.roomAllocation && coach.roomAllocation.roomNumber;
-
-                                    return (
-                                        <Box
-                                            key={coach._id}
-                                            sx={{
-                                                p: 1.5,
-                                                borderRadius: 2,
-                                                bgcolor: isPaid ? '#f0fdf4' : '#f8fafc',
-                                                border: isPaid ? '1px solid #bbf7d0' : '1px solid #e2e8f0',
-                                                display: 'flex',
-                                                justifyContent: 'space-between',
-                                                alignItems: 'center',
-                                                flexWrap: 'wrap',
-                                                gap: 1.5
-                                            }}
-                                        >
-                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                                                <Avatar sx={{ bgcolor: isPaid ? '#dcfce7' : '#e0f2fe', color: isPaid ? '#16a34a' : '#0369a1', width: 36, height: 36 }}>
-                                                    <PersonIcon sx={{ fontSize: 20 }} />
-                                                </Avatar>
-                                                <Box>
-                                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                                        <Typography sx={{ fontWeight: 700, color: '#0f172a', fontSize: '0.9rem' }}>
-                                                            {coach.name}
-                                                        </Typography>
-                                                        <Chip
-                                                            label={coach.role || 'Coach'}
-                                                            size="small"
-                                                            sx={{ height: 18, fontSize: '10px', bgcolor: '#e2e8f0', color: '#475569', fontWeight: 600 }}
-                                                        />
-                                                        {hasRoom ? (
-                                                            <Chip
-                                                                label={`Room ${coach.roomAllocation.roomNumber} (${coach.roomAllocation.building || ''})`}
-                                                                size="small"
-                                                                sx={{ height: 18, fontSize: '10px', bgcolor: '#e0f2fe', color: '#0284c7', fontWeight: 600 }}
-                                                            />
-                                                        ) : (
-                                                            <Chip
-                                                                label="No room yet"
-                                                                size="small"
-                                                                sx={{ height: 18, fontSize: '10px', bgcolor: '#f1f5f9', color: '#94a3b8' }}
-                                                            />
-                                                        )}
-                                                    </Box>
-                                                    <Typography variant="caption" sx={{ color: '#64748b', display: 'block', mt: 0.2 }}>
-                                                        Phone: {coach.mobileNo || coach.phone || 'N/A'}
-                                                        {isPaid && ` • Receipt #${coach.cautionDeposit?.receiptNo || 'CD-COACH'} • Paid ₹${Number(coach.cautionDeposit?.amount || 0).toLocaleString('en-IN')}`}
-                                                    </Typography>
-                                                </Box>
-                                            </Box>
-
-                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                                {isPaid ? (
-                                                    <>
-                                                        <Chip
-                                                            icon={<CheckCircleIcon sx={{ fontSize: '14px !important' }} />}
-                                                            label={isRefunded ? 'Refunded' : `Deposit Paid (₹${Number(coach.cautionDeposit?.amount || 0).toLocaleString('en-IN')})`}
-                                                            size="small"
-                                                            sx={{
-                                                                bgcolor: isRefunded ? '#f1f5f9' : '#dcfce7',
-                                                                color: isRefunded ? '#64748b' : '#166534',
-                                                                fontWeight: 700,
-                                                                height: 26,
-                                                                fontSize: '11px'
-                                                            }}
-                                                        />
-                                                        <Button
-                                                            size="small"
-                                                            variant="outlined"
-                                                            startIcon={<PrintIcon sx={{ fontSize: 14 }} />}
-                                                            onClick={() => {
-                                                                setSelectedCoachReceipt(coach);
-                                                                setCautionReceiptModalOpen(true);
-                                                            }}
-                                                            sx={{
-                                                                textTransform: 'none',
-                                                                fontSize: '11px',
-                                                                py: 0.2,
-                                                                px: 1,
-                                                                borderColor: '#16a34a',
-                                                                color: '#16a34a',
-                                                                borderRadius: 1.5,
-                                                                '&:hover': { bgcolor: '#f0fdf4' }
-                                                            }}
-                                                        >
-                                                            Receipt
-                                                        </Button>
-                                                        <Button
-                                                            size="small"
-                                                            variant="text"
-                                                            onClick={() => handleResetCoachCautionDeposit(coach)}
-                                                            sx={{
-                                                                textTransform: 'none',
-                                                                color: '#94a3b8',
-                                                                fontSize: '11px',
-                                                                p: 0.5,
-                                                                '&:hover': { color: '#ef4444' }
-                                                            }}
-                                                        >
-                                                            Reset
-                                                        </Button>
-                                                    </>
-                                                ) : (
-                                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-                                                        <TextField
-                                                            size="small"
-                                                            type="number"
-                                                            placeholder="2000"
-                                                            value={coachCautionAmounts[coach._id] !== undefined ? coachCautionAmounts[coach._id] : '2000'}
-                                                            onChange={(e) => setCoachCautionAmounts(prev => ({ ...prev, [coach._id]: e.target.value }))}
-                                                            slotProps={{
-                                                                input: {
-                                                                    startAdornment: <InputAdornment position="start">₹</InputAdornment>,
-                                                                    sx: { height: 32, fontSize: '12px', width: 100, bgcolor: '#ffffff' }
-                                                                }
-                                                            }}
-                                                        />
-                                                        <Button
-                                                            size="small"
-                                                            variant="contained"
-                                                            startIcon={coachCautionSubmittingId === coach._id ? <CircularProgress size={14} color="inherit" /> : <PaymentsIcon sx={{ fontSize: 16 }} />}
-                                                            disabled={coachCautionSubmittingId === coach._id}
-                                                            onClick={() => handlePayCoachCautionDeposit(coach)}
-                                                            sx={{
-                                                                bgcolor: '#059669',
-                                                                color: '#ffffff',
-                                                                fontWeight: 700,
-                                                                fontSize: '12px',
-                                                                borderRadius: 1.5,
-                                                                textTransform: 'none',
-                                                                height: 32,
-                                                                whiteSpace: 'nowrap',
-                                                                '&:hover': { bgcolor: '#047857' }
-                                                            }}
-                                                        >
-                                                            Collect
-                                                        </Button>
-                                                    </Box>
-                                                )}
-                                            </Box>
-                                        </Box>
-                                    );
-                                })}
-                            </Box>
-                        </Paper>
-                    )}
-
                     {/* 3. Allotted Members Section (Grouped by Room) */}
                     {currentTabMembers.allotted.length > 0 && (
                         <Box sx={{ mt: 3 }}>
@@ -4064,12 +3856,16 @@ const HostelProvision = () => {
                         Close
                     </Button>
                     {((modalActiveTab === 'Players' && cautionDepositData.paid && allAllottedPlayers.length > 0) ||
-                        (modalActiveTab === 'Coaches / Managers' && currentRegistration?.coaches?.length > 0 && currentRegistration.coaches.every(c => c.cautionDeposit?.paid))) &&
+                        (modalActiveTab === 'Coaches / Managers' && allAllottedCoaches.length > 0)) &&
                         bulkSelectedMemberIds.length === 0 ? (
                         <Button
                             onClick={() => {
                                 handleCloseBulkModal();
-                                toast.success(`Hostel allotment & caution deposit complete for ${bulkSelectedUniversity}!`);
+                                toast.success(
+                                    modalActiveTab === 'Players'
+                                        ? `Hostel allotment & caution deposit complete for ${bulkSelectedUniversity}!`
+                                        : `Hostel allotment complete for ${bulkSelectedUniversity} coaches!`
+                                );
                             }}
                             variant="contained"
                             startIcon={<CheckCircleIcon sx={{ fontSize: 18 }} />}
@@ -4118,22 +3914,8 @@ const HostelProvision = () => {
             {/* Caution Deposit Reusable Receipt Modal */}
             <CautionDepositReceiptModal
                 open={cautionReceiptModalOpen}
-                onClose={() => {
-                    setCautionReceiptModalOpen(false);
-                    setSelectedCoachReceipt(null);
-                }}
-                receiptData={selectedCoachReceipt ? {
-                    isCoach: true,
-                    amount: selectedCoachReceipt.cautionDeposit?.amount || 2000,
-                    paidBy: selectedCoachReceipt.name,
-                    paidByRole: selectedCoachReceipt.role || 'Coach',
-                    paidByPhone: selectedCoachReceipt.mobileNo || selectedCoachReceipt.phone || 'N/A',
-                    roomNumber: selectedCoachReceipt.roomAllocation?.roomNumber || 'Allotted',
-                    paymentMode: selectedCoachReceipt.cautionDeposit?.paymentMode || 'Cash',
-                    receiptNo: selectedCoachReceipt.cautionDeposit?.receiptNo || 'CD-COACH',
-                    paidAt: selectedCoachReceipt.cautionDeposit?.paidAt,
-                    universityName: selectedCoachReceipt.university || selectedCoachReceipt.universityName || bulkSelectedUniversity || 'Aditya University'
-                } : {
+                onClose={() => setCautionReceiptModalOpen(false)}
+                receiptData={{
                     isCoach: false,
                     amount: cautionDepositData?.amount || 2000,
                     paidBy: cautionDepositData?.paidBy?.name || 'Representative',
