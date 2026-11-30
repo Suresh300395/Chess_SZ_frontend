@@ -443,7 +443,12 @@ export const paymentAPI = {
             body: JSON.stringify(payload)
         }),
 
-    getAll: () => apiFetch('/payments/all', {}, true)
+    getAll: () => apiFetch('/payments/all', {}, true),
+
+    syncPending: () =>
+        apiFetch('/payments/sync', {
+            method: 'POST'
+        }, true)
 };
 
 export default apiFetch;
