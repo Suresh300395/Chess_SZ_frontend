@@ -11,6 +11,7 @@ import {
     TableContainer,
     TableHead,
     TableRow,
+    TablePagination,
     Chip,
     TextField,
     InputAdornment,
@@ -60,6 +61,23 @@ const CautionDeposite = () => {
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState(urlSearch);
     const [filterStatus, setFilterStatus] = useState('all'); // all, paid, pending, refunded
+
+    // Table Pagination
+    const [page, setPage] = useState(0);
+    const [rowsPerPage, setRowsPerPage] = useState(10);
+
+    const handleChangePage = (event, newPage) => {
+        setPage(newPage);
+    };
+
+    const handleChangeRowsPerPage = (event) => {
+        setRowsPerPage(parseInt(event.target.value, 10));
+        setPage(0);
+    };
+
+    useEffect(() => {
+        setPage(0);
+    }, [searchQuery, filterStatus]);
 
     useEffect(() => {
         const s = searchParams.get('search');
@@ -131,9 +149,11 @@ const CautionDeposite = () => {
         };
     }, []);
 
-    // Team / University Deposit List (Caution deposit applies to Teams)
+    // Team / University Deposit List (Caution deposit applies only to Teams with Players - Coaches/Managers do not have caution deposit)
     const universityDepositList = useMemo(() => {
-        return registrations.map(reg => {
+        return registrations
+            .filter(reg => Array.isArray(reg.players) && reg.players.length > 0)
+            .map(reg => {
             const allottedPlayers = (reg.players || []).filter(p => p.roomAllocation && p.roomAllocation.roomNumber);
             const allAllotted = allottedPlayers.map(p => ({ ...p, role: 'Player', name: p.playerName, phone: p.mobileNo, id: p._id }));
 
@@ -210,6 +230,12 @@ const CautionDeposite = () => {
             return true;
         });
     }, [universityDepositList, searchQuery, filterStatus]);
+
+    // Paginated Team list
+    const paginatedTeamList = useMemo(() => {
+        const start = page * rowsPerPage;
+        return filteredTeamList.slice(start, start + rowsPerPage);
+    }, [filteredTeamList, page, rowsPerPage]);
 
     // Open Pay Modal for Team
     const handleOpenTeamPayModal = (item) => {
@@ -809,9 +835,10 @@ const CautionDeposite = () => {
                 </FormControl>
             </Paper>
 
-            {/* Table Container */}
-            <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 2.5, overflowX: 'auto', width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box' }}>
-                <Table size="medium">
+            {/* Table & Pagination Container */}
+            <Paper variant="outlined" sx={{ borderRadius: 2.5, width: '100%', maxWidth: '100%', minWidth: 0, overflow: 'hidden', boxSizing: 'border-box' }}>
+                <TableContainer sx={{ overflowX: 'auto', width: '100%' }}>
+                    <Table size="medium">
                         <TableHead sx={{ bgcolor: '#f8fafc' }}>
                             <TableRow>
                                 <TableCell sx={{ fontWeight: 700, color: '#334155', width: 60 }}>S.No</TableCell>
@@ -840,14 +867,14 @@ const CautionDeposite = () => {
                                     </TableCell>
                                 </TableRow>
                             ) : (
-                                filteredTeamList.map((item, index) => {
+                                paginatedTeamList.map((item, index) => {
                                     const isPaid = item.deposit.paid;
                                     const isRefunded = item.deposit.refundStatus === 'Refunded';
                                     const isAllVacated = !item.allottedMembers || item.allottedMembers.length === 0;
 
                                     return (
                                         <TableRow key={item.registrationId} sx={{ '&:hover': { bgcolor: '#f8fafc' } }}>
-                                            <TableCell>{index + 1}</TableCell>
+                                            <TableCell>{page * rowsPerPage + index + 1}</TableCell>
                                             <TableCell>
                                                 <Typography sx={{ fontWeight: 700, color: '#0f172a', fontSize: '0.92rem' }}>
                                                     {item.universityName}
@@ -1013,7 +1040,47 @@ const CautionDeposite = () => {
                             )}
                         </TableBody>
                     </Table>
-            </TableContainer>
+                </TableContainer>
+
+                <TablePagination
+                    rowsPerPageOptions={[5, 10, 25, 50]}
+                    component="div"
+                    count={filteredTeamList.length}
+                    rowsPerPage={rowsPerPage}
+                    page={page}
+                    onPageChange={handleChangePage}
+                    onRowsPerPageChange={handleChangeRowsPerPage}
+                    sx={{
+                        borderTop: '1px solid #e2e8f0',
+                        bgcolor: '#ffffff',
+                        '& .MuiTablePagination-toolbar': {
+                            px: { xs: 1, sm: 2 },
+                            minHeight: { xs: 48, sm: 52 },
+                            justifyContent: { xs: 'space-between', sm: 'flex-end' },
+                            gap: { xs: 0.5, sm: 1 }
+                        },
+                        '& .MuiTablePagination-selectLabel': {
+                            m: 0,
+                            fontSize: { xs: '12px', sm: '14px' },
+                            color: '#64748b'
+                        },
+                        '& .MuiTablePagination-input': {
+                            m: { xs: '0 4px 0 2px', sm: '0 16px' }
+                        },
+                        '& .MuiTablePagination-displayedRows': {
+                            m: { xs: '0 4px', sm: '0 16px' },
+                            fontSize: { xs: '12px', sm: '14px' },
+                            color: '#64748b'
+                        },
+                        '& .MuiTablePagination-actions': {
+                            ml: { xs: 0.5, sm: 2 },
+                            '& .MuiIconButton-root': {
+                                p: { xs: 0.5, sm: 1 }
+                            }
+                        }
+                    }}
+                />
+            </Paper>
 
             {/* Collect Payment Modal (Team Caution Deposit) */}
             <Dialog

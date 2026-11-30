@@ -325,6 +325,7 @@ export const blocksAPI = {
     updateGuidelines: (points) => apiFetch('/blocks/guidelines', { method: 'PUT', body: JSON.stringify({ points }) }, true),
     importAllotments: (payload) => apiFetch('/blocks/import-allotments', { method: 'POST', body: JSON.stringify(payload) }, true),
     getRoomPlans: () => apiFetch('/blocks/room-plans', {}, true),
+    syncRooms: () => apiFetch('/blocks/sync-rooms', { method: 'POST' }, true),
 };
 
 // University Master APIs

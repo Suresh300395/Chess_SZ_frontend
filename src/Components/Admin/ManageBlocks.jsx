@@ -11,6 +11,7 @@ import GridViewRoundedIcon from '@mui/icons-material/GridViewRounded';
 import TableRowsRoundedIcon from '@mui/icons-material/TableRowsRounded';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
+import SyncIcon from '@mui/icons-material/Sync';
 import * as XLSX from 'xlsx';
 import { toast } from 'sonner';
 
@@ -35,6 +36,8 @@ const ManageBlocks = () => {
     const [legacyBlocksToUpload, setLegacyBlocksToUpload] = useState([]);
     const [importing, setImporting] = useState(false);
     const [importSummary, setImportSummary] = useState(null);
+    const [importPersonType, setImportPersonType] = useState('Player'); // 'Player' | 'Coach'
+    const [syncingRooms, setSyncingRooms] = useState(false);
     const fileInputRef = useRef(null);
     const [formData, setFormData] = useState({
         name: '', block: 'Boys Hostel', warden: '', wardenContact: '', officeHours: '', address: '', capacityPerRoom: 4, floorCount: 1, floors: [{ floorName: 'Ground Floor', roomCount: '', roomsString: '' }]
@@ -241,6 +244,7 @@ const ManageBlocks = () => {
     const handleDownloadTemplate = () => {
         const sampleRows = [
             {
+                'Person Type': 'Player',
                 'Category': 'Boys Hostel',
                 'Block Name': 'Block-F',
                 'Floor': 'First floor',
@@ -250,6 +254,7 @@ const ManageBlocks = () => {
                 'Individul room count': 5
             },
             {
+                'Person Type': 'Player',
                 'Category': 'Boys Hostel',
                 'Block Name': 'Block-F',
                 'Floor': 'First floor',
@@ -261,6 +266,7 @@ const ManageBlocks = () => {
         ];
         const worksheet = XLSX.utils.json_to_sheet(sampleRows);
         worksheet['!cols'] = [
+            { wch: 14 },
             { wch: 16 },
             { wch: 16 },
             { wch: 16 },
@@ -277,6 +283,7 @@ const ManageBlocks = () => {
     const handleOpenImportModal = () => {
         setImportFile(null);
         setImportMode('allotment');
+        setImportPersonType('Player');
         setParsedAllotmentRows([]);
         setLegacyBlocksToUpload([]);
         setImportSummary(null);
@@ -350,9 +357,10 @@ const ManageBlocks = () => {
                 }
 
                 // New Room Allotment Excel format:
-                // Category | Block Name | Floor | Room No | (blank/Allot Count) | University | Individul room count
+                // Person Type | Category | Block Name | Floor | Room No | (blank/Allot Count) | University | Individul room count
                 setImportMode('allotment');
                 const findCol = (candidates) => normHeaders.findIndex(h => candidates.includes(h));
+                const personTypeIdx = findCol(['persontype', 'membertype', 'role', 'type', 'allotmentfor']);
                 const categoryIdx = findCol(['category', 'hostelcategory', 'hostel']);
                 const blockIdx = findCol(['blockname', 'block', 'building', 'buildingname']);
                 const floorIdx = findCol(['floor', 'floorname']);
@@ -372,6 +380,7 @@ const ManageBlocks = () => {
                     if (!Array.isArray(arr) || !arr.some(c => cleanCell(c) !== '')) continue;
                     parsed.push({
                         row: i + 1,
+                        personType: personTypeIdx !== -1 ? cleanCell(arr[personTypeIdx]) : '',
                         category: categoryIdx !== -1 ? cleanCell(arr[categoryIdx]) : '',
                         blockName: blockIdx !== -1 ? cleanCell(arr[blockIdx]) : '',
                         floor: floorIdx !== -1 ? cleanCell(arr[floorIdx]) : '',
@@ -435,7 +444,10 @@ const ManageBlocks = () => {
 
         setImporting(true);
         try {
-            const res = await blocksAPI.importAllotments({ rows: parsedAllotmentRows });
+            const res = await blocksAPI.importAllotments({
+                rows: parsedAllotmentRows,
+                personType: importPersonType
+            });
             const data = await res.json();
             if (res.ok && data.success) {
                 setImportSummary(data.summary);
@@ -493,6 +505,26 @@ const ManageBlocks = () => {
         const dateStr = new Date().toISOString().slice(0, 10);
         XLSX.writeFile(workbook, `${fileBase}_unmatched_${dateStr}.xlsx`);
         toast.success(`Exported ${dataToExport.length} unmatched row(s) to Excel!`);
+    };
+
+    const handleSyncRooms = async () => {
+        setSyncingRooms(true);
+        try {
+            const res = await blocksAPI.syncRooms();
+            if (res.ok) {
+                const data = await res.json();
+                toast.success(data.message || 'Rooms successfully synced!');
+                fetchBlocks();
+            } else {
+                const err = await res.json().catch(() => ({}));
+                toast.error(err.message || 'Failed to sync rooms');
+            }
+        } catch (error) {
+            console.error('Error syncing rooms:', error);
+            toast.error(error.message || 'Error connecting to server');
+        } finally {
+            setSyncingRooms(false);
+        }
     };
 
     return (
@@ -594,6 +626,22 @@ const ManageBlocks = () => {
                         </Tooltip>
                     </Box>
 
+                    <Button
+                        variant="outlined"
+                        startIcon={syncingRooms ? <CircularProgress size={16} color="inherit" /> : <SyncIcon />}
+                        disabled={syncingRooms}
+                        onClick={handleSyncRooms}
+                        sx={{
+                            color: '#0b5299',
+                            borderColor: '#0b5299',
+                            fontWeight: 700,
+                            textTransform: 'none',
+                            '&:hover': { borderColor: '#083d73', bgcolor: '#eff6ff' },
+                            flex: { xs: '1 1 auto', md: 'none' }
+                        }}
+                    >
+                        {syncingRooms ? 'Syncing...' : 'Sync Rooms'}
+                    </Button>
                     <Button variant="outlined" startIcon={<DownloadIcon />} onClick={handleDownloadTemplate} sx={{ color: '#0b5299', borderColor: '#0b5299', flex: { xs: '1 1 auto', md: 'none' } }}>
                         Template
                     </Button>
@@ -958,9 +1006,62 @@ const ManageBlocks = () => {
                 </DialogTitle>
                 <DialogContent dividers>
                     <Alert severity="info" sx={{ mb: 2 }}>
-                        Supported columns: <b>Category</b>, <b>Block Name</b>, <b>Floor</b>, <b>Room No</b>, <b>Allot Count</b> (optional), <b>University</b>, <b>Individul room count</b>.
+                        Supported columns: <b>Person Type</b> (optional), <b>Category</b>, <b>Block Name</b>, <b>Floor</b>, <b>Room No</b>, <b>Allot Count</b> (optional), <b>University</b>, <b>Individul room count</b>.
                         Universities are matched against <b>Player Mapping</b> and allotted into <b>Accommodation</b> automatically.
                     </Alert>
+
+                    {/* Person Type Selection */}
+                    <Box sx={{ mb: 2 }}>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#334155', mb: 1 }}>
+                            Select Room Allotment For *
+                        </Typography>
+                        <Box sx={{ display: 'flex', gap: 1.5 }}>
+                            <Button
+                                type="button"
+                                fullWidth
+                                disabled={importing}
+                                variant={importPersonType === 'Player' ? 'contained' : 'outlined'}
+                                onClick={() => setImportPersonType('Player')}
+                                sx={{
+                                    py: 1.1,
+                                    borderRadius: 2,
+                                    textTransform: 'none',
+                                    fontWeight: 700,
+                                    bgcolor: importPersonType === 'Player' ? '#0b5299' : 'transparent',
+                                    color: importPersonType === 'Player' ? '#ffffff' : '#0b5299',
+                                    borderColor: '#0b5299',
+                                    '&:hover': {
+                                        bgcolor: importPersonType === 'Player' ? '#083d73' : '#eff6ff',
+                                        borderColor: '#083d73'
+                                    }
+                                }}
+                            >
+                                Players
+                            </Button>
+                            <Button
+                                type="button"
+                                fullWidth
+                                disabled={importing}
+                                variant={importPersonType === 'Coach' ? 'contained' : 'outlined'}
+                                onClick={() => setImportPersonType('Coach')}
+                                sx={{
+                                    py: 1.1,
+                                    borderRadius: 2,
+                                    textTransform: 'none',
+                                    fontWeight: 700,
+                                    bgcolor: importPersonType === 'Coach' ? '#0b5299' : 'transparent',
+                                    color: importPersonType === 'Coach' ? '#ffffff' : '#0b5299',
+                                    borderColor: '#0b5299',
+                                    '&:hover': {
+                                        bgcolor: importPersonType === 'Coach' ? '#083d73' : '#eff6ff',
+                                        borderColor: '#083d73'
+                                    }
+                                }}
+                            >
+                                Coaches / Managers
+                            </Button>
+                        </Box>
+                    </Box>
 
                     <input
                         ref={fileInputRef}
@@ -985,14 +1086,14 @@ const ManageBlocks = () => {
                     >
                         <CloudUploadOutlinedIcon sx={{ fontSize: 40, color: '#0b5299', mb: 1 }} />
                         <Typography sx={{ fontWeight: 700, color: '#0f172a' }}>
-                            {importFile ? importFile.name : 'Click to choose Excel (.xlsx, .xls) or CSV (.csv) file'}
+                            {importFile ? importFile.name : `Click to choose Excel (.xlsx, .xls) or CSV (.csv) for ${importPersonType === 'Coach' ? 'Coaches / Managers' : 'Players'}`}
                         </Typography>
                         <Typography variant="caption" sx={{ color: '#64748b', display: 'block', mt: 0.5 }}>
                             {importFile
                                 ? importMode === 'legacy'
                                     ? `${(importFile.size / 1024).toFixed(1)} KB • ${legacyBlocksToUpload.length} block(s) detected (Legacy CSV)`
                                     : `${(importFile.size / 1024).toFixed(1)} KB • ${parsedAllotmentRows.length} row(s) detected`
-                                : 'Expected columns: Category | Block Name | Floor | Room No | Allot Count | University | Individul room count'}
+                                : 'Expected columns: Person Type | Category | Block Name | Floor | Room No | Allot Count | University | Individul room count'}
                         </Typography>
                     </Box>
 
@@ -1006,6 +1107,7 @@ const ManageBlocks = () => {
                                 <Table size="small" stickyHeader>
                                     <TableHead>
                                         <TableRow>
+                                            <TableCell sx={{ fontWeight: 700 }}>Person Type</TableCell>
                                             <TableCell sx={{ fontWeight: 700 }}>Category</TableCell>
                                             <TableCell sx={{ fontWeight: 700 }}>Block Name</TableCell>
                                             <TableCell sx={{ fontWeight: 700 }}>Floor</TableCell>
@@ -1018,6 +1120,19 @@ const ManageBlocks = () => {
                                     <TableBody>
                                         {parsedAllotmentRows.slice(0, 10).map((row, idx) => (
                                             <TableRow key={idx}>
+                                                <TableCell>
+                                                    <Chip
+                                                        label={row.personType || importPersonType}
+                                                        size="small"
+                                                        sx={{
+                                                            height: 20,
+                                                            fontSize: '11px',
+                                                            fontWeight: 700,
+                                                            bgcolor: (row.personType || importPersonType).toLowerCase().includes('coach') ? '#fef3c7' : '#eff6ff',
+                                                            color: (row.personType || importPersonType).toLowerCase().includes('coach') ? '#b45309' : '#0b5299'
+                                                        }}
+                                                    />
+                                                </TableCell>
                                                 <TableCell>{row.category || '—'}</TableCell>
                                                 <TableCell>{row.blockName || '—'}</TableCell>
                                                 <TableCell>{row.floor || '—'}</TableCell>
@@ -1057,6 +1172,12 @@ const ManageBlocks = () => {
                                         {importSummary.playersAllottedCount || 0}
                                     </Typography>
                                     <Typography variant="caption" sx={{ color: '#065f46' }}>Players Allotted</Typography>
+                                </Paper>
+                                <Paper variant="outlined" sx={{ p: 1.5, textAlign: 'center', bgcolor: '#fef3c7' }}>
+                                    <Typography variant="h6" sx={{ fontWeight: 700, color: '#b45309' }}>
+                                        {importSummary.coachesAllottedCount || 0}
+                                    </Typography>
+                                    <Typography variant="caption" sx={{ color: '#92400e' }}>Coaches Allotted</Typography>
                                 </Paper>
                                 <Paper variant="outlined" sx={{ p: 1.5, textAlign: 'center', bgcolor: '#f8fafc' }}>
                                     <Typography variant="h6" sx={{ fontWeight: 700, color: '#334155' }}>
