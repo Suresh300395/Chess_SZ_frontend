@@ -74,8 +74,9 @@ const CautionDepositReceiptModal = ({
     // Receipt No
     const receiptNo = receiptData.receiptNo || receiptData.deposit?.receiptNo || 'CD-MANUAL';
 
-    // Payment Mode
+    // Payment Mode & Collector
     const paymentMode = receiptData.paymentMode || receiptData.deposit?.paymentMode || 'Cash';
+    const collectedBy = receiptData.collectedBy || receiptData.deposit?.collectedBy || '';
 
     // University Name
     const universityName = receiptData.universityName || 'Aditya University';
@@ -225,6 +226,11 @@ const CautionDepositReceiptModal = ({
                                         <Typography sx={{ fontWeight: 800, color: '#0f172a', fontSize: '0.98rem', lineHeight: 1.25 }}>
                                             {paymentMode} (Offline)
                                         </Typography>
+                                        {collectedBy && (
+                                            <Typography sx={{ fontSize: '11.5px', color: '#64748b', mt: 0.15 }}>
+                                                Collected by: {collectedBy}
+                                            </Typography>
+                                        )}
                                     </Box>
                                 </Box>
                             </Box>

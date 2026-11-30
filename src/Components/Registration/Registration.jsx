@@ -1348,7 +1348,9 @@ const Registration = () => {
                 arrivalTime: p.isExisting ? (p.arrivalTime || commonPlayerDetails.arrivalTime) : commonPlayerDetails.arrivalTime,
                 departureDate: p.isExisting ? (p.departureDate || commonPlayerDetails.departureDate) : commonPlayerDetails.departureDate,
                 departureTime: p.isExisting ? (p.departureTime || commonPlayerDetails.departureTime) : commonPlayerDetails.departureTime,
-                accommodation: p.isExisting ? (p.accommodation || commonPlayerDetails.accommodation) : commonPlayerDetails.accommodation
+                accommodation: p.isExisting
+                    ? (!isLockedField(p, 'foodWilling') ? (commonPlayerDetails.accommodation || p.accommodation) : (p.accommodation || commonPlayerDetails.accommodation))
+                    : commonPlayerDetails.accommodation
             })),
             coaches: coachesToSubmit.map(c => ({
                 _id: c.isExisting ? c._id : undefined,

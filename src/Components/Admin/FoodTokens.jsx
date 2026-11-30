@@ -223,7 +223,7 @@ const FoodTokens = () => {
 
     // Multi-Selection and University Bulk Issue State
     const [selectedPeopleRefs, setSelectedPeopleRefs] = useState([]);
-    const [expandedUniversities, setExpandedUniversities] = useState({});
+    const [expandedUniversity, setExpandedUniversity] = useState(undefined);
     const [paymentFilter, setPaymentFilter] = useState('ALL'); // 'ALL' | 'OFFLINE' | 'OFFLINE_PENDING'
     const [confirmingPaymentRef, setConfirmingPaymentRef] = useState(null);
     const [generatingPlayerTokensRef, setGeneratingPlayerTokensRef] = useState(null);
@@ -663,6 +663,10 @@ const FoodTokens = () => {
         ));
     }, [filteredPeopleList]);
 
+    const activeExpandedUniversity = expandedUniversity === undefined
+        ? (universityGroups[0]?.universityName ?? null)
+        : expandedUniversity;
+
     const handleConfirmOfflinePayment = async (person) => {
         if (!person?.personRef) return;
         setConfirmingPaymentRef(person.personRef);
@@ -724,10 +728,10 @@ const FoodTokens = () => {
     };
 
     const handleToggleUniversityExpand = (universityName) => {
-        setExpandedUniversities(prev => ({
-            ...prev,
-            [universityName]: prev[universityName] === false
-        }));
+        setExpandedUniversity(prev => {
+            const current = prev === undefined ? (universityGroups[0]?.universityName ?? null) : prev;
+            return current === universityName ? null : universityName;
+        });
     };
 
     const handleToggleUniversitySelectAll = (groupPeople) => {
@@ -1801,9 +1805,9 @@ const FoodTokens = () => {
                                     })()}
 
                                     {/* University-wise Groups */}
-                                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, maxHeight: '520px', overflowY: 'auto', pr: 0.5 }}>
+                                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                                         {universityGroups.map((group) => {
-                                            const isExpanded = expandedUniversities[group.universityName] !== false;
+                                            const isExpanded = activeExpandedUniversity === group.universityName;
                                             const groupEligible = group.people.filter(
                                                 p => p.hasDepartureDate !== false && Boolean(p.departureDate && p.departureDate.trim())
                                             );
@@ -1820,6 +1824,7 @@ const FoodTokens = () => {
                                                         borderRadius: 2.5,
                                                         borderColor: '#cbd5e1',
                                                         overflow: 'hidden',
+                                                        flexShrink: 0,
                                                         bgcolor: '#ffffff'
                                                     }}
                                                 >

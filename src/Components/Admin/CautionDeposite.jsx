@@ -198,6 +198,7 @@ const CautionDeposite = () => {
             const query = searchQuery.toLowerCase();
             const matchesQuery = item.universityName.toLowerCase().includes(query) ||
                 (item.deposit.paidBy?.name && item.deposit.paidBy.name.toLowerCase().includes(query)) ||
+                (item.deposit.collectedBy && item.deposit.collectedBy.toLowerCase().includes(query)) ||
                 (item.deposit.receiptNo && item.deposit.receiptNo.toLowerCase().includes(query));
 
             if (!matchesQuery) return false;
@@ -694,7 +695,7 @@ const CautionDeposite = () => {
             {/* Filter Bar */}
             <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, mb: 3, borderRadius: 2.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box' }}>
                 <TextField
-                    placeholder="Search by university, payer name, or receipt no..."
+                    placeholder="Search by university, payer, admin, or receipt no..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     size="small"
@@ -817,6 +818,7 @@ const CautionDeposite = () => {
                                 <TableCell sx={{ fontWeight: 700, color: '#334155' }}>University</TableCell>
                                 <TableCell sx={{ fontWeight: 700, color: '#334155' }}>Allotted Room(s)</TableCell>
                                 <TableCell sx={{ fontWeight: 700, color: '#334155' }}>Paid by</TableCell>
+                                <TableCell sx={{ fontWeight: 700, color: '#334155' }}>Paid to (Admin)</TableCell>
                                 <TableCell sx={{ fontWeight: 700, color: '#334155' }}>Amount</TableCell>
                                 <TableCell sx={{ fontWeight: 700, color: '#334155' }}>Receipt No</TableCell>
                                 <TableCell sx={{ fontWeight: 700, color: '#334155' }}>Status</TableCell>
@@ -826,14 +828,14 @@ const CautionDeposite = () => {
                         <TableBody>
                             {loading ? (
                                 <TableRow>
-                                    <TableCell colSpan={8} align="center" sx={{ py: 6 }}>
+                                    <TableCell colSpan={9} align="center" sx={{ py: 6 }}>
                                         <CircularProgress size={32} sx={{ color: '#0b5299', mb: 1 }} />
                                         <Typography sx={{ color: 'text.secondary' }}>Loading team caution deposits...</Typography>
                                     </TableCell>
                                 </TableRow>
                             ) : filteredTeamList.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={8} align="center" sx={{ py: 6 }}>
+                                    <TableCell colSpan={9} align="center" sx={{ py: 6 }}>
                                         <Typography sx={{ color: 'text.secondary' }}>No team caution deposit records found matching your filters.</Typography>
                                     </TableCell>
                                 </TableRow>
@@ -881,6 +883,20 @@ const CautionDeposite = () => {
                                                         </Typography>
                                                         <Typography variant="caption" sx={{ color: '#64748b' }}>
                                                             {item.deposit.paidBy?.role} • Room {item.deposit.paidBy?.roomNumber || 'N/A'}
+                                                        </Typography>
+                                                    </Box>
+                                                ) : (
+                                                    <Typography variant="caption" sx={{ color: '#94a3b8' }}>-</Typography>
+                                                )}
+                                            </TableCell>
+                                            <TableCell>
+                                                {isPaid ? (
+                                                    <Box>
+                                                        <Typography sx={{ fontWeight: 600, color: '#0b5299', fontSize: '0.88rem' }}>
+                                                            {item.deposit.collectedBy || 'Hostel Admin'}
+                                                        </Typography>
+                                                        <Typography variant="caption" sx={{ color: '#64748b' }}>
+                                                            Admin{item.deposit.paidAt ? ` • ${new Date(item.deposit.paidAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}` : ''}
                                                         </Typography>
                                                     </Box>
                                                 ) : (
@@ -1076,7 +1092,6 @@ const CautionDeposite = () => {
                                 onChange={(e) => setPaymentMode(e.target.value)}
                             >
                                 <MenuItem value="Cash">Cash (Manual Collection at Counter)</MenuItem>
-                                <MenuItem value="UPI">UPI / QR Code</MenuItem>
                             </Select>
                         </FormControl>
                     </Box>
