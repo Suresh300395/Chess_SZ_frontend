@@ -15,6 +15,25 @@ export const getEffectivePayableAmount = (actualAmount) => {
 
 let razorpayScriptPromise = null;
 
+const getCheckoutFaviconLogo = async () => {
+    const fallbackUrl = `${window.location.origin}${import.meta.env.BASE_URL}Circle_Logo_White.png`;
+    try {
+        const iconEl = document.querySelector('link[rel~="icon"]');
+        const iconUrl = iconEl?.href || fallbackUrl;
+        const response = await fetch(iconUrl);
+        if (!response.ok) return iconUrl;
+        const blob = await response.blob();
+        return await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : iconUrl);
+            reader.onerror = () => resolve(iconUrl);
+            reader.readAsDataURL(blob);
+        });
+    } catch {
+        return fallbackUrl;
+    }
+};
+
 export const loadRazorpayScript = () => {
     if (typeof window !== 'undefined' && window.Razorpay) {
         return Promise.resolve(true);
@@ -47,7 +66,8 @@ export const processOnlineMealPayment = async ({
     commonPlayerDetails,
     payerName = '',
     payerContact = '',
-    payerEmail = ''
+    payerEmail = '',
+    onVerifying
 }) => {
     const orderRes = await paymentAPI.createOrder({
         universityName,
@@ -62,10 +82,23 @@ export const processOnlineMealPayment = async ({
         throw new Error(orderData.error || orderData.message || 'Failed to initiate payment order');
     }
 
-    const scriptLoaded = await loadRazorpayScript();
+    const [scriptLoaded, checkoutLogo] = await Promise.all([
+        loadRazorpayScript(),
+        getCheckoutFaviconLogo()
+    ]);
     if (!scriptLoaded || !window.Razorpay) {
         throw new Error('Unable to load Razorpay Checkout. Please check your internet connection.');
     }
+
+    const playerNamesNote = (Array.isArray(players) ? players : [])
+        .map(p => String(p?.playerName || '').trim())
+        .filter(Boolean)
+        .join(', ')
+        .slice(0, 250);
+    const aiuIdsNote = (Array.isArray(players) ? players : [])
+        .map(p => String(p?.aiuId || '').trim() || 'N/A')
+        .join(', ')
+        .slice(0, 250);
 
     return new Promise((resolve, reject) => {
         const options = {
@@ -73,9 +106,10 @@ export const processOnlineMealPayment = async ({
             amount: orderData.amountPaise,
             currency: orderData.currency || 'INR',
             name: 'Aditya University Chess Tournament',
+            image: checkoutLogo,
             description: orderData.isTestingMode
-                ? `Meal Fee Testing (Actual: ₹${orderData.actualAmount})`
-                : `Tournament Meal Fee (₹${orderData.actualAmount})`,
+                ? `Chess Tournament Meal Fee Testing (Actual: ₹${orderData.actualAmount})`
+                : `Chess Tournament Meal Fee (₹${orderData.actualAmount})`,
             order_id: orderData.orderId,
             prefill: {
                 name: payerName || universityName || '',
@@ -84,6 +118,8 @@ export const processOnlineMealPayment = async ({
             },
             notes: {
                 universityName: universityName || '',
+                playerName: playerNamesNote,
+                aiuId: aiuIdsNote,
                 testingMode: String(Boolean(orderData.isTestingMode))
             },
             theme: {
@@ -95,6 +131,7 @@ export const processOnlineMealPayment = async ({
                 }
             },
             handler: async (response) => {
+                onVerifying?.();
                 try {
                     const verifyRes = await paymentAPI.verifyPayment({
                         razorpay_order_id: response.razorpay_order_id,

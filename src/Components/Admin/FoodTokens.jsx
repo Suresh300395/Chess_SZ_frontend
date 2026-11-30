@@ -1329,6 +1329,7 @@ const FoodTokens = () => {
         try {
             const payablePlayers = targetPeople.map(p => ({
                 playerName: p.name || p.playerName,
+                aiuId: p.aiuId || '',
                 mobileNo: p.identifier || p.mobileNo,
                 foodWilling: p.foodWilling || 'Yes',
                 arrivalDate: p.arrivalDate,

@@ -4,7 +4,7 @@ import {
     FormControlLabel, Radio, Button, Typography, Dialog,
     DialogContent, DialogActions, IconButton, Autocomplete, CircularProgress,
     Chip, Checkbox, Table, TableBody, TableCell, TableContainer, TableHead,
-    TableRow, Paper
+    TableRow, Paper, Backdrop
 } from '@mui/material';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
@@ -16,6 +16,7 @@ import PaymentsIcon from '@mui/icons-material/Payments';
 import StorefrontIcon from '@mui/icons-material/Storefront';
 import CreditCardIcon from '@mui/icons-material/CreditCard';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import Authentication from '../Admin/Authentication';
 import { registrationAPI, universityMasterAPI } from '../../utils/api';
 import { IS_PAYMENT_TESTING, getEffectivePayableAmount, processOnlineMealPayment } from '../../utils/paymentService';
@@ -179,6 +180,17 @@ const Registration = () => {
     const navigate = useNavigate();
     const [submitting, setSubmitting] = useState(false);
     const [onlinePaying, setOnlinePaying] = useState(false);
+    const [verifyingPayment, setVerifyingPayment] = useState(false);
+
+    useEffect(() => {
+        if (!verifyingPayment) return undefined;
+        const handleBeforeUnload = (e) => {
+            e.preventDefault();
+            e.returnValue = '';
+        };
+        window.addEventListener('beforeunload', handleBeforeUnload);
+        return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+    }, [verifyingPayment]);
     const [copiedField, setCopiedField] = useState('');
     const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
     const [paymentModal, setPaymentModal] = useState({
@@ -1360,6 +1372,7 @@ const Registration = () => {
             .filter(p => !isLockedField(p, 'foodWilling') && p.foodWilling === 'Yes' && Boolean(p.mobileNo?.trim()))
             .map(p => ({
                 playerName: p.playerName,
+                aiuId: p.aiuId || '',
                 mobileNo: p.mobileNo,
                 foodWilling: p.foodWilling,
                 arrivalDate: p.isExisting ? (p.arrivalDate || commonPlayerDetails.arrivalDate) : commonPlayerDetails.arrivalDate,
@@ -1385,7 +1398,8 @@ const Registration = () => {
                 commonPlayerDetails,
                 payerName: firstPayer.playerName || teamDetails.universityName,
                 payerContact: firstPayer.mobileNo || teamDetails.universityContact || '',
-                payerEmail: (teamDetails.universityEmail || teamDetails.address || '').trim()
+                payerEmail: (teamDetails.universityEmail || teamDetails.address || '').trim(),
+                onVerifying: () => setVerifyingPayment(true)
             });
             await executeSubmit('Online', {
                 orderId: paymentResult.orderId,
@@ -1398,6 +1412,7 @@ const Registration = () => {
                 toast.error(err?.message || 'Online payment failed. Please try again.');
             }
         } finally {
+            setVerifyingPayment(false);
             setOnlinePaying(false);
         }
     };
@@ -2556,6 +2571,55 @@ const Registration = () => {
                     })()}
                 </DialogContent>
             </Dialog>
+
+            {/* Payment Verification & Confirmation Loader Overlay */}
+            <Backdrop
+                open={verifyingPayment}
+                sx={{
+                    zIndex: (theme) => theme.zIndex.modal + 20,
+                    bgcolor: 'rgba(15, 23, 42, 0.78)',
+                    backdropFilter: 'blur(4px)',
+                    p: 2
+                }}
+            >
+                <Paper
+                    elevation={8}
+                    sx={{
+                        maxWidth: 420,
+                        width: '100%',
+                        p: { xs: 3, sm: 3.5 },
+                        borderRadius: 3.5,
+                        textAlign: 'center',
+                        bgcolor: '#ffffff',
+                        border: '1px solid #e2e8f0'
+                    }}
+                >
+                    <CircularProgress size={44} thickness={4.2} sx={{ color: '#0b5299', mb: 2 }} />
+                    <Typography variant="h6" sx={{ fontWeight: 700, color: '#0f172a', mb: 1 }}>
+                        Confirming Your Payment...
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: '#475569', mb: 2 }}>
+                        Verifying your transaction and completing registration. Please wait a moment.
+                    </Typography>
+                    <Box
+                        sx={{
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            gap: 1.25,
+                            bgcolor: '#fffbeb',
+                            border: '1px solid #fcd34d',
+                            borderRadius: 2,
+                            p: 1.5,
+                            textAlign: 'left'
+                        }}
+                    >
+                        <WarningAmberIcon sx={{ color: '#d97706', fontSize: 22, mt: 0.1, flexShrink: 0 }} />
+                        <Typography variant="caption" sx={{ color: '#92400e', fontWeight: 700, lineHeight: 1.45 }}>
+                            Do NOT refresh, press Back, or close this page until you receive the payment confirmation response.
+                        </Typography>
+                    </Box>
+                </Paper>
+            </Backdrop>
 
             {/* Registration Success Popup Modal */}
             <Dialog
