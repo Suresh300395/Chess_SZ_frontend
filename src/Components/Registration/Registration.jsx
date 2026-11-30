@@ -1847,62 +1847,19 @@ const Registration = () => {
                                 <Box className="player-header">
                                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                                         <Box component="h4">Player {index + 1} {index >= 4 ? '(Reserve)' : ''}</Box>
-                                        {player.isExisting ? (
+                                        {String(player.mealPaymentStatus || '').toLowerCase() === 'paid' && (
                                             <Chip
-                                                label="Saved Record"
+                                                label="Meal Paid (Online)"
                                                 size="small"
                                                 sx={{
                                                     height: 22,
                                                     fontSize: '11px',
                                                     fontWeight: 700,
-                                                    bgcolor: '#e0f2fe',
-                                                    color: '#0369a1',
-                                                    border: '1px solid #bae6fd'
+                                                    bgcolor: '#ecfdf5',
+                                                    color: '#047857',
+                                                    border: '1px solid #a7f3d0'
                                                 }}
                                             />
-                                        ) : (
-                                            <>
-                                                <Chip
-                                                    label={index >= 4 ? "Optional Entry" : "New Entry"}
-                                                    size="small"
-                                                    sx={{
-                                                        height: 22,
-                                                        fontSize: '11px',
-                                                        fontWeight: 700,
-                                                        bgcolor: index >= 4 ? '#ecfdf5' : '#fef3c7',
-                                                        color: index >= 4 ? '#047857' : '#b45309',
-                                                        border: index >= 4 ? '1px solid #a7f3d0' : '1px solid #fde68a'
-                                                    }}
-                                                />
-                                                 {player.isMapped && (
-                                                    <Chip
-                                                        label="Synced from AIU Roster"
-                                                        size="small"
-                                                        sx={{
-                                                            height: 22,
-                                                            fontSize: '11px',
-                                                            fontWeight: 700,
-                                                            bgcolor: '#eff6ff',
-                                                            color: '#0b5299',
-                                                            border: '1px solid #bfdbfe'
-                                                        }}
-                                                    />
-                                                )}
-                                                {String(player.mealPaymentStatus || '').toLowerCase() === 'paid' && (
-                                                    <Chip
-                                                        label="Meal Paid (Online)"
-                                                        size="small"
-                                                        sx={{
-                                                            height: 22,
-                                                            fontSize: '11px',
-                                                            fontWeight: 700,
-                                                            bgcolor: '#ecfdf5',
-                                                            color: '#047857',
-                                                            border: '1px solid #a7f3d0'
-                                                        }}
-                                                    />
-                                                )}
-                                            </>
                                         )}
                                     </Box>
                                     {!player.isExisting && !player.isMapped && (!isExistingUniversity ? players.length > 4 : true) && (
@@ -2153,9 +2110,27 @@ const Registration = () => {
                                                 <Typography sx={{ fontWeight: 700, color: '#1e3a8a', fontSize: '13px' }}>
                                                     Total Meal Amount ({mealRows.length} Day{mealRows.length === 1 ? '' : 's'})
                                                 </Typography>
-                                                <Typography sx={{ fontWeight: 800, color: '#0b5299', fontSize: '15px' }}>
-                                                    ₹{totalMealAmount.toLocaleString('en-IN')}
-                                                </Typography>
+                                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                                    <Typography
+                                                        component="span"
+                                                        sx={{
+                                                            color: '#b91c1c',
+                                                            fontWeight: 700,
+                                                            fontSize: '11px',
+                                                            bgcolor: '#fee2e2',
+                                                            border: '1px solid #fca5a5',
+                                                            px: 1,
+                                                            py: 0.25,
+                                                            borderRadius: 1,
+                                                            lineHeight: 1.2
+                                                        }}
+                                                    >
+                                                        Non-Refundable
+                                                    </Typography>
+                                                    <Typography sx={{ fontWeight: 800, color: '#0b5299', fontSize: '15px' }}>
+                                                        ₹{totalMealAmount.toLocaleString('en-IN')}
+                                                    </Typography>
+                                                </Box>
                                             </Box>
                                             {!isMealLocked && (
                                                 <Box sx={{ display: 'flex', justifyContent: 'center', mt: 2 }}>
@@ -2187,6 +2162,7 @@ const Registration = () => {
                             </Box>
                         ))}
 
+                        {/* Commented out: Add Another Player button
                         {players.length < 6 ? (
                             <Box sx={{ display: 'flex', justifyContent: { xs: 'center', sm: 'flex-start' } }}>
                                 <Box component="button" type="button" className="btn-secondary" onClick={addPlayer}>
@@ -2212,6 +2188,7 @@ const Registration = () => {
                                 />
                             </Box>
                         )}
+                        */}
                     </Box>
 
                     {/* Coach/Manager Section */}
@@ -2226,33 +2203,6 @@ const Registration = () => {
                                 <Box className="player-header">
                                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                                         <Box component="h4">Member {index + 1}</Box>
-                                        {coach.isExisting ? (
-                                            <Chip
-                                                label="Saved Record"
-                                                size="small"
-                                                sx={{
-                                                    height: 22,
-                                                    fontSize: '11px',
-                                                    fontWeight: 700,
-                                                    bgcolor: '#e0f2fe',
-                                                    color: '#0369a1',
-                                                    border: '1px solid #bae6fd'
-                                                }}
-                                            />
-                                        ) : (
-                                            <Chip
-                                                label="New Entry"
-                                                size="small"
-                                                sx={{
-                                                    height: 22,
-                                                    fontSize: '11px',
-                                                    fontWeight: 700,
-                                                    bgcolor: '#fef3c7',
-                                                    color: '#b45309',
-                                                    border: '1px solid #fde68a'
-                                                }}
-                                            />
-                                        )}
                                     </Box>
                                     {!coach.isExisting && (!isExistingUniversity ? coaches.length > 1 : true) && (
                                         <Box component="button" type="button" className="remove-player-btn" onClick={() => removeCoach(index)}>
@@ -2434,7 +2384,7 @@ const Registration = () => {
                             borderRadius: { xs: 3, sm: 4 },
                             m: { xs: 2, sm: 3 },
                             width: 'calc(100% - 32px) !important',
-                            maxWidth: '420px !important',
+                            maxWidth: (paymentModal.step === 'online' ? '500px' : '420px') + ' !important',
                             p: { xs: 1, sm: 1.5 },
                             boxShadow: '0 20px 60px rgba(0,0,0,0.25)',
                             textAlign: 'center',
@@ -2458,8 +2408,8 @@ const Registration = () => {
                         width: 56,
                         height: 56,
                         borderRadius: '50%',
-                        bgcolor: '#eff6ff',
-                        color: '#0b5299',
+                        bgcolor: paymentModal.step === 'online' ? '#fef3c7' : '#eff6ff',
+                        color: paymentModal.step === 'online' ? '#d97706' : '#0b5299',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -2469,7 +2419,7 @@ const Registration = () => {
                         {paymentModal.step === 'offline' ? (
                             <StorefrontIcon sx={{ fontSize: 30 }} />
                         ) : paymentModal.step === 'online' ? (
-                            <CreditCardIcon sx={{ fontSize: 30 }} />
+                            <WarningAmberIcon sx={{ fontSize: 32 }} />
                         ) : (
                             <PaymentsIcon sx={{ fontSize: 30 }} />
                         )}
@@ -2480,12 +2430,30 @@ const Registration = () => {
                             <Typography variant="h6" fontWeight={700} sx={{ color: '#0f172a', mb: 0.5 }}>
                                 Select Payment Mode
                             </Typography>
-                            <Typography variant="body2" sx={{ color: '#64748b', mb: 2 }}>
-                                Total Meal Amount{paymentModal.optedPlayersCount > 1 ? ` (${paymentModal.optedPlayersCount} Players)` : ''}:{' '}
-                                <Box component="span" sx={{ fontWeight: 800, color: '#0b5299' }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1, mb: 2, flexWrap: 'wrap' }}>
+                                <Typography variant="body2" sx={{ color: '#64748b' }}>
+                                    Total Meal Amount{paymentModal.optedPlayersCount > 1 ? ` (${paymentModal.optedPlayersCount} Players)` : ''}:
+                                </Typography>
+                                <Typography
+                                    component="span"
+                                    sx={{
+                                        color: '#b91c1c',
+                                        fontWeight: 700,
+                                        fontSize: '11px',
+                                        bgcolor: '#fee2e2',
+                                        border: '1px solid #fca5a5',
+                                        px: 0.8,
+                                        py: 0.2,
+                                        borderRadius: 1,
+                                        lineHeight: 1.2
+                                    }}
+                                >
+                                    Non-Refundable
+                                </Typography>
+                                <Typography component="span" sx={{ fontWeight: 800, color: '#0b5299', fontSize: '15px' }}>
                                     ₹{paymentModal.totalAmount.toLocaleString('en-IN')}
-                                </Box>
-                            </Typography>
+                                </Typography>
+                            </Box>
 
                             <Box sx={{ display: 'flex', gap: 1.5, justifyContent: 'center', mt: 1 }}>
                                 <Button
@@ -2538,12 +2506,54 @@ const Registration = () => {
                                 mb: 2.5,
                                 textAlign: 'center'
                             }}>
+                                <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, display: 'block', mb: 0.5 }}>
+                                    Total Meal Amount{paymentModal.optedPlayersCount > 1 ? ` (${paymentModal.optedPlayersCount} Players)` : ''}
+                                </Typography>
+                                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1, mb: 1 }}>
+                                    <Typography
+                                        component="span"
+                                        sx={{
+                                            color: '#b91c1c',
+                                            fontWeight: 700,
+                                            fontSize: '11px',
+                                            bgcolor: '#fee2e2',
+                                            border: '1px solid #fca5a5',
+                                            px: 1,
+                                            py: 0.25,
+                                            borderRadius: 1,
+                                            lineHeight: 1.2
+                                        }}
+                                    >
+                                        Non-Refundable
+                                    </Typography>
+                                    <Typography variant="h5" sx={{ fontWeight: 800, color: '#0b5299' }}>
+                                        ₹{paymentModal.totalAmount.toLocaleString('en-IN')}
+                                    </Typography>
+                                </Box>
                                 <Typography variant="body2" sx={{ color: '#1e3a8a', fontWeight: 600, lineHeight: 1.6 }}>
-                                    After arriving at Aditya University, please pay ₹{paymentModal.totalAmount.toLocaleString('en-IN')} to the Meals Coordinator and collect your food token.
+                                    After arriving at Aditya University, please pay ₹{paymentModal.totalAmount.toLocaleString('en-IN')} at the desk to the Meals Coordinator and collect your food token.
                                 </Typography>
                             </Box>
 
-                            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
+                            <Box sx={{ display: 'flex', gap: 1.5, justifyContent: 'center' }}>
+                                <Button
+                                    variant="outlined"
+                                    fullWidth
+                                    disabled={submitting}
+                                    onClick={() => setPaymentModal(prev => ({ ...prev, open: false }))}
+                                    sx={{
+                                        py: 1.2,
+                                        borderRadius: 2.5,
+                                        textTransform: 'none',
+                                        fontWeight: 700,
+                                        fontSize: '14px',
+                                        color: '#64748b',
+                                        borderColor: '#cbd5e1',
+                                        '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' }
+                                    }}
+                                >
+                                    Cancel
+                                </Button>
                                 <Button
                                     variant="contained"
                                     fullWidth
@@ -2554,22 +2564,13 @@ const Registration = () => {
                                         borderRadius: 2.5,
                                         textTransform: 'none',
                                         fontWeight: 700,
-                                        fontSize: '15px',
+                                        fontSize: '14px',
                                         bgcolor: '#0b5299',
                                         '&:hover': { bgcolor: '#083d73' },
                                         boxShadow: '0 4px 14px rgba(11,82,153,0.28)'
                                     }}
                                 >
                                     {submitting ? 'Submitting...' : 'Submit'}
-                                </Button>
-                                <Button
-                                    size="small"
-                                    startIcon={<ArrowBackIcon fontSize="small" />}
-                                    disabled={submitting}
-                                    onClick={() => setPaymentModal(prev => ({ ...prev, step: 'select' }))}
-                                    sx={{ textTransform: 'none', color: '#64748b', fontWeight: 600, mt: 0.5 }}
-                                >
-                                    Back
                                 </Button>
                             </Box>
                         </>
@@ -2581,34 +2582,103 @@ const Registration = () => {
                         return (
                             <>
                                 <Typography variant="h6" fontWeight={700} sx={{ color: '#0f172a', mb: 1.5 }}>
-                                    Online Payment
+                                    Important Payment Instructions
                                 </Typography>
+
+                                {/* Payable Amount Box */}
                                 <Box sx={{
                                     bgcolor: '#eff6ff',
                                     border: '1px solid #bfdbfe',
                                     borderRadius: 2.5,
-                                    p: 2,
-                                    mb: 2.5,
+                                    p: 1.5,
+                                    mb: 2,
                                     textAlign: 'center'
                                 }}>
                                     <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, display: 'block', mb: 0.5 }}>
                                         Payable Amount{paymentModal.optedPlayersCount > 1 ? ` (${paymentModal.optedPlayersCount} Players)` : ''}
                                     </Typography>
-                                    <Typography variant="h4" sx={{ fontWeight: 800, color: '#0b5299', mb: 0.75 }}>
-                                        ₹{payableNow.toLocaleString('en-IN')}
-                                    </Typography>
-                                    {IS_PAYMENT_TESTING && paymentModal.totalAmount > 0 ? (
+                                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1, mb: 0.5 }}>
+                                        <Typography
+                                            component="span"
+                                            sx={{
+                                                color: '#b91c1c',
+                                                fontWeight: 700,
+                                                fontSize: '11px',
+                                                bgcolor: '#fee2e2',
+                                                border: '1px solid #fca5a5',
+                                                px: 1,
+                                                py: 0.25,
+                                                borderRadius: 1,
+                                                lineHeight: 1.2
+                                            }}
+                                        >
+                                            Non-Refundable
+                                        </Typography>
+                                        <Typography variant="h4" sx={{ fontWeight: 800, color: '#0b5299' }}>
+                                            ₹{payableNow.toLocaleString('en-IN')}
+                                        </Typography>
+                                    </Box>
+                                    {IS_PAYMENT_TESTING && paymentModal.totalAmount > 0 && (
                                         <Typography variant="caption" sx={{ color: '#b45309', fontWeight: 700, display: 'block', bgcolor: '#fef3c7', px: 1.25, py: 0.5, borderRadius: 1.5 }}>
                                             Testing Mode Active: Only ₹1 will be charged (Actual Total: ₹{paymentModal.totalAmount.toLocaleString('en-IN')})
-                                        </Typography>
-                                    ) : (
-                                        <Typography variant="caption" sx={{ color: '#1e3a8a', fontWeight: 500, display: 'block' }}>
-                                            Complete your secure Razorpay payment to submit registration and confirm your meal tokens.
                                         </Typography>
                                     )}
                                 </Box>
 
-                                <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
+                                {/* Instruction Points Box */}
+                                <Box sx={{
+                                    bgcolor: '#fffbeb',
+                                    border: '1px solid #fde68a',
+                                    borderRadius: 2.5,
+                                    p: 2,
+                                    mb: 2.5,
+                                    textAlign: 'left'
+                                }}>
+                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 1.25 }}>
+                                        <WarningAmberIcon sx={{ color: '#d97706', fontSize: 20 }} />
+                                        <Typography sx={{ fontWeight: 700, fontSize: '13px', color: '#92400e', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                                            Please Read Carefully Before Paying
+                                        </Typography>
+                                    </Box>
+                                    <Box component="ul" sx={{ m: 0, pl: 2.5, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                                        <Box component="li">
+                                            <Typography sx={{ fontSize: '12.5px', color: '#78350f', lineHeight: 1.5 }}>
+                                                <strong>Non-Refundable Amount:</strong> The amount paid is strictly non-refundable under any circumstances.
+                                            </Typography>
+                                        </Box>
+                                        <Box component="li">
+                                            <Typography sx={{ fontSize: '12.5px', color: '#78350f', lineHeight: 1.5 }}>
+                                                <strong>Payment Debited but Not Successful:</strong> If money is deducted from your bank or UPI account due to any error and payment is not confirmed, please wait for <strong>10 minutes</strong>.
+                                            </Typography>
+                                        </Box>
+                                        <Box component="li">
+                                            <Typography sx={{ fontSize: '12.5px', color: '#78350f', lineHeight: 1.5 }}>
+                                                <strong>Coordinator Verification:</strong> If the payment is still not confirmed after 10 minutes, contact the coordinator upon arriving at the university to check your payment. If not verified, you will need to register again.
+                                            </Typography>
+                                        </Box>
+                                    </Box>
+                                </Box>
+
+                                {/* Action Buttons: Cancel and Pay */}
+                                <Box sx={{ display: 'flex', gap: 1.5, justifyContent: 'center' }}>
+                                    <Button
+                                        variant="outlined"
+                                        fullWidth
+                                        disabled={isBusy}
+                                        onClick={() => setPaymentModal(prev => ({ ...prev, open: false }))}
+                                        sx={{
+                                            py: 1.2,
+                                            borderRadius: 2.5,
+                                            textTransform: 'none',
+                                            fontWeight: 700,
+                                            fontSize: '15px',
+                                            color: '#64748b',
+                                            borderColor: '#cbd5e1',
+                                            '&:hover': { borderColor: '#94a3b8', bgcolor: '#f8fafc' }
+                                        }}
+                                    >
+                                        Cancel
+                                    </Button>
                                     <Button
                                         variant="contained"
                                         fullWidth
@@ -2625,20 +2695,7 @@ const Registration = () => {
                                             boxShadow: '0 4px 14px rgba(11,82,153,0.28)'
                                         }}
                                     >
-                                        {onlinePaying
-                                            ? 'Processing Payment...'
-                                            : submitting
-                                                ? 'Submitting...'
-                                                : `Pay ₹${payableNow.toLocaleString('en-IN')} & Submit`}
-                                    </Button>
-                                    <Button
-                                        size="small"
-                                        startIcon={<ArrowBackIcon fontSize="small" />}
-                                        disabled={isBusy}
-                                        onClick={() => setPaymentModal(prev => ({ ...prev, step: 'select' }))}
-                                        sx={{ textTransform: 'none', color: '#64748b', fontWeight: 600, mt: 0.5 }}
-                                    >
-                                        Back
+                                        {onlinePaying ? 'Processing...' : submitting ? 'Submitting...' : 'Pay'}
                                     </Button>
                                 </Box>
                             </>
