@@ -323,6 +323,8 @@ export const blocksAPI = {
     deleteCategory: (id) => apiFetch(`/blocks/categories/${id}`, { method: 'DELETE' }, true),
     getGuidelines: () => apiFetch('/blocks/guidelines'),
     updateGuidelines: (points) => apiFetch('/blocks/guidelines', { method: 'PUT', body: JSON.stringify({ points }) }, true),
+    importAllotments: (payload) => apiFetch('/blocks/import-allotments', { method: 'POST', body: JSON.stringify(payload) }, true),
+    getRoomPlans: () => apiFetch('/blocks/room-plans', {}, true),
 };
 
 // University Master APIs

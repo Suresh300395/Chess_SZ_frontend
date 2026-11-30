@@ -159,7 +159,7 @@ const createInitialCommonPlayerDetails = () => ({
     arrivalTime: '',
     departureDate: '',
     departureTime: '',
-    accommodation: 'Yes'
+    accommodation: ''
 });
 
 const createInitialPlayersList = () => Array.from({ length: 4 }, () => createInitialPlayer());
@@ -170,8 +170,8 @@ const createInitialCoach = () => ({
     mobileNo: '',
     mailId: '',
     gender: 'Male',
-    foodType: 'Veg',
-    accommodation: 'Yes',
+    foodType: '',
+    accommodation: '',
     isExisting: false
 });
 
@@ -217,7 +217,7 @@ const Registration = () => {
         sampleCredentials: {
             name: '',
             mobile: '',
-            password: 'Aditya@123'
+            password: ''
         }
     });
 
@@ -434,7 +434,7 @@ const Registration = () => {
                     arrivalTime: p.arrivalTime || '',
                     departureDate: p.departureDate || '',
                     departureTime: p.departureTime || '',
-                    accommodation: p.accommodation || 'Yes',
+                    accommodation: p.accommodation || '',
                     isExisting: true,
                     lockedFields: {
                         playerName: Boolean(p.playerName && String(p.playerName).trim()),
@@ -466,8 +466,8 @@ const Registration = () => {
                     mobileNo: c.mobileNo || '',
                     mailId: c.mailId || '',
                     gender: c.gender || '',
-                    foodType: c.foodType || 'Veg',
-                    accommodation: c.accommodation || 'Yes',
+                    foodType: c.foodType || '',
+                    accommodation: c.accommodation || '',
                     isExisting: true
                 }))
                 : [createInitialCoach()];
@@ -480,7 +480,7 @@ const Registration = () => {
                 arrivalTime: refPlayer.arrivalTime || '',
                 departureDate: refPlayer.departureDate || '',
                 departureTime: refPlayer.departureTime || '',
-                accommodation: refPlayer.accommodation || 'Yes'
+                accommodation: refPlayer.accommodation || ''
             });
             setPlayers(combinedPlayers);
             setCoaches(loadedCoaches);
@@ -977,35 +977,47 @@ const Registration = () => {
             return false;
         }
 
-        // If any active player opted for meals ('Yes'), require Travel & Accommodation details above
-        const requiresTravelForMeals = players.some(
-            p => !isLockedField(p, 'foodWilling') && p.foodWilling === 'Yes'
+        // Require at least one participant with Mobile Number, Food, Travel, and Accommodation details
+        const hasActivePlayerDetails = players.some(
+            p =>
+                (!isLockedField(p, 'mobileNo') && Boolean(p.mobileNo?.trim())) ||
+                (!isLockedField(p, 'foodWilling') && (p.foodWilling === 'Yes' || p.foodWilling === 'No'))
         );
-        let missingTravelForMeals = false;
-        if (requiresTravelForMeals) {
+        const hasActiveCoachDetails = coaches.some(
+            c => !c.isExisting && Boolean(c.mobileNo?.trim() || c.foodType || c.accommodation)
+        );
+        const requiresTravelAndAccommodation = hasActivePlayerDetails || hasActiveCoachDetails;
+
+        let missingTravelOrAccommodation = false;
+        if (requiresTravelAndAccommodation) {
             if (!commonPlayerDetails.transportMode) {
                 newErrors.common.transportMode = 'Mode of transport is required';
-                missingTravelForMeals = true;
+                missingTravelOrAccommodation = true;
                 isValid = false;
             }
             if ((commonPlayerDetails.transportMode === 'Train' || commonPlayerDetails.transportMode === 'Flight') && !commonPlayerDetails.transportNumber?.trim()) {
                 newErrors.common.transportNumber = `${commonPlayerDetails.transportMode} number is required`;
-                missingTravelForMeals = true;
+                missingTravelOrAccommodation = true;
+                isValid = false;
+            }
+            if (!['Yes', 'No'].includes(commonPlayerDetails.accommodation)) {
+                newErrors.common.accommodation = 'Please select Yes or No for Accommodation';
+                missingTravelOrAccommodation = true;
                 isValid = false;
             }
             if (!commonPlayerDetails.arrivalDate) {
                 newErrors.common.arrivalDate = 'Arrival date is required';
-                missingTravelForMeals = true;
+                missingTravelOrAccommodation = true;
                 isValid = false;
             }
             if (!commonPlayerDetails.arrivalTime) {
                 newErrors.common.arrivalTime = 'Arrival time is required';
-                missingTravelForMeals = true;
+                missingTravelOrAccommodation = true;
                 isValid = false;
             }
             if (!commonPlayerDetails.departureDate) {
                 newErrors.common.departureDate = 'Departure date is required';
-                missingTravelForMeals = true;
+                missingTravelOrAccommodation = true;
                 isValid = false;
             }
         }
@@ -1072,6 +1084,13 @@ const Registration = () => {
                     isValid = false;
                 }
             }
+            // If Opt for Meals (Yes or No) is selected, Mobile Number is mandatory
+            if ((player.foodWilling === 'Yes' || player.foodWilling === 'No') && !isLockedField(player, 'mobileNo')) {
+                if (!player.mobileNo?.trim()) {
+                    playerErrors.mobileNo = 'Mobile number is required';
+                    isValid = false;
+                }
+            }
             newErrors.players[index] = playerErrors;
         });
 
@@ -1096,6 +1115,17 @@ const Registration = () => {
                     coachErrors.mobileNo = 'Must be exactly 10 digits';
                     isValid = false;
                 }
+                if (!['Veg', 'Non-Veg'].includes(coach.foodType)) {
+                    coachErrors.foodType = 'Please select Food Type';
+                    isValid = false;
+                }
+                if (!['Yes', 'No'].includes(coach.accommodation)) {
+                    coachErrors.accommodation = 'Please select Yes or No for Accommodation';
+                    isValid = false;
+                }
+            } else if (coach.foodType || coach.accommodation) {
+                coachErrors.mobileNo = 'Mobile number is required';
+                isValid = false;
             }
 
             if (coach.mailId?.trim() && !/^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,4}$/i.test(coach.mailId)) {
@@ -1172,13 +1202,18 @@ const Registration = () => {
             }
         });
 
+        if (!requiresTravelAndAccommodation && isValid) {
+            toast.error('Please enter Mobile Number, Food (Yes/No), Travel, and Accommodation details for at least one participant before submitting.');
+            return false;
+        }
+
         setErrors(newErrors);
 
         if (!isValid) {
             const hasFoodSelectionError = (newErrors.players || []).some(pe => Boolean(pe?.foodWilling));
             if (hasFoodSelectionError) {
                 toast.error('Please select Opt for Meals (Yes or No) for players with a Mobile Number.');
-            } else if (missingTravelForMeals) {
+            } else if (missingTravelOrAccommodation) {
                 toast.error('Please fill all Travel & Accommodation details above before submitting.');
             } else {
                 toast.error('Please correct the errors in the form.');
@@ -1316,7 +1351,7 @@ const Registration = () => {
                 const sampleCreds = createdCredsList[0] || {
                     name: '',
                     mobile: '',
-                    password: 'Aditya@123'
+                    password: ''
                 };
 
                 setSuccessModal({
@@ -1660,7 +1695,7 @@ const Registration = () => {
                                         </Box>
                                     )}
                                     <Box sx={{ mt: 1 }}>
-                                        <FormControl component="fieldset">
+                                        <FormControl component="fieldset" error={!!errors.common?.accommodation}>
                                             <FormLabel component="legend" sx={{ fontSize: '12px', mb: 0.5, color: '#0D233B', fontWeight: 500 }}>Accommodation Required?*</FormLabel>
                                             <RadioGroup
                                                 row
@@ -1671,6 +1706,9 @@ const Registration = () => {
                                                 <FormControlLabel value="Yes" control={<Radio size="small" disabled={isCommonTravelReadOnly} />} label="Yes" />
                                                 <FormControlLabel value="No" control={<Radio size="small" disabled={isCommonTravelReadOnly} />} label="No" />
                                             </RadioGroup>
+                                            {errors.common?.accommodation && (
+                                                <FormHelperText>{errors.common.accommodation}</FormHelperText>
+                                            )}
                                         </FormControl>
                                     </Box>
                                 </Box>
@@ -2261,21 +2299,27 @@ const Registration = () => {
                                         </TextField>
                                     </Box>
                                     <Box sx={{ mt: 1 }}>
-                                        <FormControl component="fieldset">
+                                        <FormControl component="fieldset" error={!!errors.coaches[index]?.foodType}>
                                             <FormLabel component="legend" sx={{ fontSize: '12px', mb: 0.5, color: '#0D233B', fontWeight: 500 }}>Food Type*</FormLabel>
                                             <RadioGroup row name={`foodType-${index}`} value={coach.foodType} onChange={(e) => handleCoachChange(index, { target: { name: 'foodType', value: e.target.value } })}>
                                                 <FormControlLabel value="Veg" control={<Radio size="small" disabled={coach.isExisting} />} label="Veg" />
                                                 <FormControlLabel value="Non-Veg" control={<Radio size="small" disabled={coach.isExisting} />} label="Non-Veg" />
                                             </RadioGroup>
+                                            {errors.coaches[index]?.foodType && (
+                                                <FormHelperText>{errors.coaches[index].foodType}</FormHelperText>
+                                            )}
                                         </FormControl>
                                     </Box>
                                     <Box sx={{ mt: 1 }}>
-                                        <FormControl component="fieldset">
+                                        <FormControl component="fieldset" error={!!errors.coaches[index]?.accommodation}>
                                             <FormLabel component="legend" sx={{ fontSize: '12px', mb: 0.5, color: '#0D233B', fontWeight: 500 }}>Accommodation Required?*</FormLabel>
                                             <RadioGroup row name={`accommodation-${index}`} value={coach.accommodation} onChange={(e) => handleCoachChange(index, { target: { name: 'accommodation', value: e.target.value } })}>
                                                 <FormControlLabel value="Yes" control={<Radio size="small" disabled={coach.isExisting} />} label="Yes" />
                                                 <FormControlLabel value="No" control={<Radio size="small" disabled={coach.isExisting} />} label="No" />
                                             </RadioGroup>
+                                            {errors.coaches[index]?.accommodation && (
+                                                <FormHelperText>{errors.coaches[index].accommodation}</FormHelperText>
+                                            )}
                                         </FormControl>
                                     </Box>
                                 </Box>
@@ -2702,45 +2746,47 @@ const Registration = () => {
                             textAlign: 'left'
                         }}>
                             <Typography variant="body2" sx={{ color: '#334155', fontWeight: 600, fontSize: { xs: '12px', sm: '14px' } }}>
-                                Details saved. Login credentials are generated for participants who provide a Mobile Number.
+                                Details saved. Login credentials are generated only for participants who fill Mobile Number, Food (Yes/No), Travel, and Accommodation details.
                             </Typography>
                         </Box>
                     )}
 
-                    {/* Password change notice & link */}
-                    <Box sx={{
-                        bgcolor: '#eff6ff',
-                        border: '1px solid #bfdbfe',
-                        borderRadius: 2.5,
-                        p: { xs: '10px !important', sm: 2 },
-                        mb: { xs: '8px !important', sm: 1.5 },
-                        textAlign: 'center'
-                    }}>
-                        <Typography variant="body2" sx={{ color: '#1e3a8a', fontWeight: 500, mb: 0.75, fontSize: { xs: '12px', sm: '13px' } }}>
-                            You can change your default password anytime if you wish.
-                        </Typography>
-                        <Box
-                            component="button"
-                            type="button"
-                            onClick={() => {
-                                setSuccessModal(prev => ({ ...prev, open: false }));
-                                navigate('/forgot-password');
-                            }}
-                            sx={{
-                                background: 'none',
-                                border: 'none',
-                                p: 0,
-                                color: '#0b5299',
-                                fontWeight: 700,
-                                fontSize: { xs: '12.5px', sm: '13.5px' },
-                                textDecoration: 'underline',
-                                cursor: 'pointer',
-                                '&:hover': { color: '#083d73' }
-                            }}
-                        >
-                            Change Password
+                    {/* Password change notice & link (shown only when login credentials were generated) */}
+                    {Array.isArray(successModal.createdCredentials) && successModal.createdCredentials.length > 0 && (
+                        <Box sx={{
+                            bgcolor: '#eff6ff',
+                            border: '1px solid #bfdbfe',
+                            borderRadius: 2.5,
+                            p: { xs: '10px !important', sm: 2 },
+                            mb: { xs: '8px !important', sm: 1.5 },
+                            textAlign: 'center'
+                        }}>
+                            <Typography variant="body2" sx={{ color: '#1e3a8a', fontWeight: 500, mb: 0.75, fontSize: { xs: '12px', sm: '13px' } }}>
+                                You can change your default password anytime if you wish.
+                            </Typography>
+                            <Box
+                                component="button"
+                                type="button"
+                                onClick={() => {
+                                    setSuccessModal(prev => ({ ...prev, open: false }));
+                                    navigate('/forgot-password');
+                                }}
+                                sx={{
+                                    background: 'none',
+                                    border: 'none',
+                                    p: 0,
+                                    color: '#0b5299',
+                                    fontWeight: 700,
+                                    fontSize: { xs: '12.5px', sm: '13.5px' },
+                                    textDecoration: 'underline',
+                                    cursor: 'pointer',
+                                    '&:hover': { color: '#083d73' }
+                                }}
+                            >
+                                Change Password
+                            </Box>
                         </Box>
-                    </Box>
+                    )}
                 </DialogContent>
 
                 <DialogActions sx={{ p: { xs: '8px !important', sm: 2 }, pt: { xs: '4px !important', sm: 1 }, px: { xs: '8px !important', sm: 3 }, display: 'flex', justifyContent: 'space-between', gap: 1 }}>
@@ -2763,26 +2809,28 @@ const Registration = () => {
                     >
                         Done
                     </Button>
-                    <Button
-                        variant="contained"
-                        onClick={() => {
-                            setSuccessModal(prev => ({ ...prev, open: false }));
-                            setIsLoginModalOpen(true);
-                        }}
-                        sx={{
-                            borderRadius: 2.5,
-                            textTransform: 'none',
-                            fontWeight: 700,
-                            bgcolor: '#0b5299',
-                            '&:hover': { bgcolor: '#083d73' },
-                            flex: 1,
-                            py: { xs: 0.8, sm: 1 },
-                            fontSize: { xs: '13px', sm: '14px' },
-                            boxShadow: '0 4px 14px rgba(11,82,153,0.3)'
-                        }}
-                    >
-                        Login Now
-                    </Button>
+                    {Array.isArray(successModal.createdCredentials) && successModal.createdCredentials.length > 0 && (
+                        <Button
+                            variant="contained"
+                            onClick={() => {
+                                setSuccessModal(prev => ({ ...prev, open: false }));
+                                setIsLoginModalOpen(true);
+                            }}
+                            sx={{
+                                borderRadius: 2.5,
+                                textTransform: 'none',
+                                fontWeight: 700,
+                                bgcolor: '#0b5299',
+                                '&:hover': { bgcolor: '#083d73' },
+                                flex: 1,
+                                py: { xs: 0.8, sm: 1 },
+                                fontSize: { xs: '13px', sm: '14px' },
+                                boxShadow: '0 4px 14px rgba(11,82,153,0.3)'
+                            }}
+                        >
+                            Login Now
+                        </Button>
+                    )}
                 </DialogActions>
             </Dialog>
 

@@ -1,6 +1,34 @@
 import QRCode from 'qrcode';
-import { ORGANIZATION_NAME, EVENT_NAME, PAPER_WIDTH } from '../../../config/foodTokenConfig';
+import { EVENT_NAME } from '../../../config/foodTokenConfig';
 import { formatDateDDMMYYYY } from '../../../utils/dateUtils';
+import { getAssetUrl } from '../../../utils/assetHelper';
+
+let cachedOrgLogoDataUrl = null;
+
+const getOrgLogoSrc = async () => {
+    if (cachedOrgLogoDataUrl) return cachedOrgLogoDataUrl;
+    const rawPath = getAssetUrl('AUS Long Logo Black.png');
+    const absoluteUrl = encodeURI(`${window.location.origin}${rawPath}`);
+    try {
+        const res = await fetch(absoluteUrl);
+        if (res.ok) {
+            const blob = await res.blob();
+            const dataUrl = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onloadend = () => resolve(reader.result);
+                reader.onerror = reject;
+                reader.readAsDataURL(blob);
+            });
+            if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
+                cachedOrgLogoDataUrl = dataUrl;
+                return cachedOrgLogoDataUrl;
+            }
+        }
+    } catch {
+        // Fallback to encoded public asset URL
+    }
+    return absoluteUrl;
+};
 
 /**
  * Safely escape dynamic values for HTML rendering to prevent XSS
@@ -19,14 +47,17 @@ const escapeHtml = (value) => {
  * Generate HTML markup for a single 80mm thermal food token receipt (Height: 2 inch / 50.8mm)
  * Layout matches exact 2-column format: Left has FOOD TOKEN, MEAL TYPE, DATE; Right has QR & CODE.
  */
-const generateTokenHTML = (token, qrDataUrl) => {
+const generateTokenHTML = (token, qrDataUrl, orgLogoSrc) => {
     const safeQr = (typeof qrDataUrl === 'string' && qrDataUrl.startsWith('data:image/')) ? qrDataUrl : '';
+    const safeLogo = (typeof orgLogoSrc === 'string' && (orgLogoSrc.startsWith('data:image/') || orgLogoSrc.startsWith('http')))
+        ? escapeHtml(orgLogoSrc)
+        : escapeHtml(encodeURI(`${window.location.origin}${getAssetUrl('AUS Long Logo Black.png')}`));
     const rawEvent = token.eventName || EVENT_NAME || 'South Zone Inter-University Chess (Men) Tournament';
     const displayEventName = (rawEvent && rawEvent.toLowerCase().includes('(men)'))
         ? rawEvent
         : rawEvent.replace(/Chess Tournament/i, 'Chess (Men) Tournament');
 
-    return `<div class="token-container"><div class="header"><div class="org-name">${escapeHtml(ORGANIZATION_NAME)}</div><div class="event-name">${escapeHtml(displayEventName)}</div><div class="divider"></div></div><div class="token-body"><div class="meal-col"><div class="meal-badge">FOOD TOKEN</div><div class="meal-type">${escapeHtml((token.mealType || '').toUpperCase())}</div><div class="meal-date">${escapeHtml(formatDateDDMMYYYY(token.mealDate))}</div></div><div class="qr-col"><img src="${safeQr}" alt="QR Code" class="qr-img" /><div class="token-code">${escapeHtml(token.code)}</div></div></div><!-- Tear-off cut strip with scissors --><div class="cut-strip"><span class="cut-line edge"></span><span class="cut-scissors left">&#x2702;</span><span class="cut-line"></span><span class="cut-text">TEAR HERE</span><span class="cut-line"></span><span class="cut-scissors right">&#x2702;</span><span class="cut-line edge"></span></div></div>`.trim();
+    return `<div class="token-container"><div class="header"><div class="org-name"><img src="${safeLogo}" alt="Aditya University" class="org-logo" /></div><div class="event-name">${escapeHtml(displayEventName)}</div><div class="divider"></div></div><div class="token-body"><div class="meal-col"><div class="meal-badge">FOOD TOKEN</div><div class="meal-type">${escapeHtml((token.mealType || '').toUpperCase())}</div><div class="meal-date">${escapeHtml(formatDateDDMMYYYY(token.mealDate))}</div></div><div class="qr-col"><img src="${safeQr}" alt="QR Code" class="qr-img" /><div class="token-code">${escapeHtml(token.code)}</div></div></div><!-- Tear-off cut strip with scissors --><div class="cut-strip"><span class="cut-line edge"></span><span class="cut-scissors left">&#x2702;</span><span class="cut-line"></span><span class="cut-text">TEAR HERE</span><span class="cut-line"></span><span class="cut-scissors right">&#x2702;</span><span class="cut-line edge"></span></div></div>`.trim();
 };
 
 /**
@@ -142,11 +173,19 @@ const thermalStyles = `
     }
 
     .org-name {
-        font-size: 9.5pt;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.3px;
+        display: flex;
+        justify-content: center;
+        align-items: center;
         line-height: 1.15;
+    }
+
+    .org-logo {
+        height: 25px;
+        width: auto;
+        max-width: 100%;
+        display: block;
+        margin: 0 auto;
+        object-fit: contain;
     }
 
     .event-name {
@@ -326,11 +365,25 @@ const executeIframePrint = (contentHTML) => {
             };
 
             // Ensure fonts & images are ready before triggering print
-            if (docElement.fonts && docElement.fonts.ready) {
-                docElement.fonts.ready.then(triggerPrint).catch(triggerPrint);
-            } else {
-                triggerPrint();
-            }
+            const waitForImages = () => {
+                const imgs = Array.from(docElement.images || []);
+                return Promise.all(
+                    imgs.map((img) => (
+                        img.complete
+                            ? Promise.resolve()
+                            : new Promise((res) => {
+                                img.addEventListener('load', res, { once: true });
+                                img.addEventListener('error', res, { once: true });
+                            })
+                    ))
+                );
+            };
+
+            const fontsReady = (docElement.fonts && docElement.fonts.ready)
+                ? docElement.fonts.ready.catch(() => {})
+                : Promise.resolve();
+
+            Promise.all([fontsReady, waitForImages()]).then(triggerPrint).catch(triggerPrint);
         } catch (error) {
             reject(error);
         }
@@ -352,14 +405,17 @@ export const printFoodToken = async (token) => {
     try {
         if (!token || !token.code) throw new Error('Invalid token payload for printing');
         const qrContent = buildQRPayload(token);
-        const qrDataUrl = await QRCode.toDataURL(qrContent, {
-            width: 250,
-            margin: 1,
-            color: { dark: '#000000', light: '#ffffff' },
-            errorCorrectionLevel: 'M'
-        });
+        const [qrDataUrl, orgLogoSrc] = await Promise.all([
+            QRCode.toDataURL(qrContent, {
+                width: 250,
+                margin: 1,
+                color: { dark: '#000000', light: '#ffffff' },
+                errorCorrectionLevel: 'M'
+            }),
+            getOrgLogoSrc()
+        ]);
 
-        const html = generateTokenHTML(token, qrDataUrl);
+        const html = generateTokenHTML(token, qrDataUrl, orgLogoSrc);
         await executeIframePrint(html);
         return true;
     } catch (err) {
@@ -376,6 +432,7 @@ export const printMultipleFoodTokens = async (tokens) => {
     try {
         if (!tokens || !tokens.length) throw new Error('No tokens to print');
 
+        const orgLogoSrc = await getOrgLogoSrc();
         const htmlSnippets = [];
         for (const token of tokens) {
             const qrContent = buildQRPayload(token);
@@ -385,7 +442,7 @@ export const printMultipleFoodTokens = async (tokens) => {
                 color: { dark: '#000000', light: '#ffffff' },
                 errorCorrectionLevel: 'M'
             });
-            htmlSnippets.push(generateTokenHTML(token, qrDataUrl));
+            htmlSnippets.push(generateTokenHTML(token, qrDataUrl, orgLogoSrc));
         }
 
         const combinedHTML = htmlSnippets.join('');

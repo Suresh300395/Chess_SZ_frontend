@@ -76,6 +76,7 @@ const HostelProvision = () => {
     const [accommodationList, setAccommodationList] = useState([]);
     const [dbBlocks, setDbBlocks] = useState([]);
     const [dbCategories, setDbCategories] = useState([]);
+    const [roomPlans, setRoomPlans] = useState([]);
     const [loading, setLoading] = useState(true);
     const [activeTab, setActiveTab] = useState('Players');
     const tabsList = ['Players', 'Coaches / Managers'];
@@ -271,9 +272,10 @@ const HostelProvision = () => {
 
     const fetchBlocksAndCategories = async () => {
         try {
-            const [blocksRes, categoriesRes] = await Promise.all([
+            const [blocksRes, categoriesRes, plansRes] = await Promise.all([
                 blocksAPI.getAll(),
-                blocksAPI.getCategories()
+                blocksAPI.getCategories(),
+                blocksAPI.getRoomPlans()
             ]);
             let blocksData = [];
             let catData = [];
@@ -284,6 +286,10 @@ const HostelProvision = () => {
             if (categoriesRes.ok) {
                 catData = await categoriesRes.json();
                 setDbCategories(catData);
+            }
+            if (plansRes.ok) {
+                const plansData = await plansRes.json();
+                setRoomPlans(Array.isArray(plansData?.plans) ? plansData.plans : []);
             }
             return { blocks: blocksData, categories: catData };
         } catch (err) {
@@ -493,6 +499,13 @@ const HostelProvision = () => {
         return currentBuildingObj?.floors?.map(f => f.floorName) || [];
     }, [selectedBuilding, dbBlocks]);
 
+    const getBlockRoomCapacity = (blockObj, roomNumber) => {
+        if (!blockObj) return 4;
+        const capVal = Number(blockObj.roomCapacities?.[String(roomNumber || '').trim()]);
+        if (Number.isFinite(capVal) && capVal > 0) return capVal;
+        return blockObj.capacityPerRoom || 4;
+    };
+
     // Available rooms for selected building & floor (Filter out full rooms >= capacity)
     // "okavela aa room fill aipotey db lo manam aa room chupinchamu"
     const availableRooms = useMemo(() => {
@@ -502,11 +515,11 @@ const HostelProvision = () => {
         if ((!rooms || rooms.length === 0) && floorObj?.roomCount > 0) {
             rooms = Array.from({ length: floorObj.roomCount }, (_, i) => String(i + 1));
         }
-        const capacity = currentBuildingObj?.capacityPerRoom || 4;
 
         return rooms
             .map(room => {
                 const roomStr = String(room);
+                const capacity = getBlockRoomCapacity(currentBuildingObj, roomStr);
                 const occupancy = getRoomOccupancy(selectedBuilding, selectedFloor, roomStr, selectedPerson?.id);
                 const actualTotalOccupancy = getRoomOccupancy(selectedBuilding, selectedFloor, roomStr, null);
                 const isCurrentPersonsRoom =
@@ -729,10 +742,10 @@ const HostelProvision = () => {
         if ((!rooms || rooms.length === 0) && floorObj?.roomCount > 0) {
             rooms = Array.from({ length: floorObj.roomCount }, (_, i) => String(i + 1));
         }
-        const capacity = buildingObj?.capacityPerRoom || 4;
 
         return rooms.map(room => {
             const roomStr = String(room);
+            const capacity = getBlockRoomCapacity(buildingObj, roomStr);
             const occupancy = getRoomOccupancy(bulkBuilding, bulkFloor, roomStr, null);
             const availableSlots = Math.max(0, capacity - occupancy);
             return {
@@ -2112,6 +2125,92 @@ const HostelProvision = () => {
                     </Box>
                 )}
             </Box>
+
+            {/* Pre-Allotted Room Plans from Manage Block Excel */}
+            {roomPlans.length > 0 && (
+                <Paper
+                    elevation={0}
+                    sx={{
+                        mt: 4,
+                        p: { xs: 2, sm: 3 },
+                        borderRadius: 2.5,
+                        border: '1px solid #e2e8f0',
+                        bgcolor: '#ffffff',
+                        boxShadow: '0 4px 16px rgba(0,0,0,0.04)'
+                    }}
+                >
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+                        <Box>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                                <MeetingRoomIcon sx={{ color: '#0b5299', fontSize: 22 }} />
+                                <Typography variant="h6" sx={{ color: '#1e293b', fontWeight: 700, fontSize: { xs: '1.05rem', md: '1.2rem' } }}>
+                                    Excel Room Allotment Plans (Matched with Player Mapping)
+                                </Typography>
+                                <Chip
+                                    label={`${roomPlans.length} Room(s)`}
+                                    size="small"
+                                    sx={{ bgcolor: '#eff6ff', color: '#1d4ed8', fontWeight: 700, border: '1px solid #bfdbfe' }}
+                                />
+                            </Box>
+                            <Typography variant="body2" sx={{ color: '#64748b', fontSize: '13px', mt: 0.25 }}>
+                                Rooms mapped from Manage Block Excel. Registered eligible players are allotted automatically; remaining players auto-fill upon registration.
+                            </Typography>
+                        </Box>
+                    </Box>
+
+                    <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 2, maxHeight: 340, overflow: 'auto' }}>
+                        <Table size="small" stickyHeader>
+                            <TableHead>
+                                <TableRow>
+                                    <TableCell sx={{ fontWeight: 700, bgcolor: '#f8fafc' }}>#</TableCell>
+                                    <TableCell sx={{ fontWeight: 700, bgcolor: '#f8fafc' }}>University</TableCell>
+                                    <TableCell sx={{ fontWeight: 700, bgcolor: '#f8fafc' }}>Category / Block</TableCell>
+                                    <TableCell sx={{ fontWeight: 700, bgcolor: '#f8fafc' }}>Floor &amp; Room</TableCell>
+                                    <TableCell sx={{ fontWeight: 700, bgcolor: '#f8fafc' }}>Allotted / Planned</TableCell>
+                                    <TableCell sx={{ fontWeight: 700, bgcolor: '#f8fafc' }}>Room Capacity</TableCell>
+                                    <TableCell sx={{ fontWeight: 700, bgcolor: '#f8fafc' }}>Status</TableCell>
+                                </TableRow>
+                            </TableHead>
+                            <TableBody>
+                                {roomPlans.map((plan, idx) => {
+                                    const allotted = Number(plan.allottedPlayersCount || 0);
+                                    const planned = Number(plan.allotCount || plan.roomCapacity || 0);
+                                    const isFull = planned > 0 && allotted >= planned;
+                                    const isPartial = allotted > 0 && !isFull;
+                                    return (
+                                        <TableRow key={plan._id || `${plan.normalizedUniversityName}-${plan.blockName}-${plan.roomNumber}-${idx}`} hover>
+                                            <TableCell sx={{ color: '#64748b', fontWeight: 600 }}>{idx + 1}</TableCell>
+                                            <TableCell sx={{ fontWeight: 600, color: '#0f172a' }}>{plan.universityName}</TableCell>
+                                            <TableCell>{plan.category} • {plan.blockName}</TableCell>
+                                            <TableCell>
+                                                <Chip
+                                                    label={`${plan.floor} — Room ${plan.roomNumber}`}
+                                                    size="small"
+                                                    sx={{ bgcolor: '#eff6ff', color: '#1d4ed8', fontWeight: 600 }}
+                                                />
+                                            </TableCell>
+                                            <TableCell sx={{ fontWeight: 700 }}>{allotted} / {planned}</TableCell>
+                                            <TableCell>{plan.roomCapacity}</TableCell>
+                                            <TableCell>
+                                                <Chip
+                                                    label={isFull ? 'Allotted' : isPartial ? 'Partially Allotted' : 'Reserved (Awaiting Registration)'}
+                                                    size="small"
+                                                    sx={{
+                                                        fontWeight: 700,
+                                                        fontSize: '11px',
+                                                        bgcolor: isFull ? '#dcfce7' : isPartial ? '#e0f2fe' : '#fef3c7',
+                                                        color: isFull ? '#15803d' : isPartial ? '#0369a1' : '#92400e'
+                                                    }}
+                                                />
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })}
+                            </TableBody>
+                        </Table>
+                    </TableContainer>
+                </Paper>
+            )}
 
             {/* Accommodation Guidelines Management Section (Below Currently Mapped Participants Table) */}
             <Paper

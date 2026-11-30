@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Box, Typography, Button, TextField, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper, Dialog, DialogTitle, DialogContent, DialogActions, IconButton, CircularProgress, MenuItem, Grid, Card, CardContent, Chip, Tooltip } from '@mui/material';
+import React, { useState, useEffect, useRef } from 'react';
+import { Box, Typography, Button, TextField, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper, Dialog, DialogTitle, DialogContent, DialogActions, IconButton, CircularProgress, MenuItem, Grid, Card, CardContent, Chip, Tooltip, Alert } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 import AddIcon from '@mui/icons-material/Add';
@@ -9,6 +9,9 @@ import CategoryIcon from '@mui/icons-material/Category';
 import CloseIcon from '@mui/icons-material/Close';
 import GridViewRoundedIcon from '@mui/icons-material/GridViewRounded';
 import TableRowsRoundedIcon from '@mui/icons-material/TableRowsRounded';
+import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
+import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
+import * as XLSX from 'xlsx';
 import { toast } from 'sonner';
 
 // Import centralized API base URL and endpoints
@@ -25,6 +28,14 @@ const ManageBlocks = () => {
     const [categoryModalOpen, setCategoryModalOpen] = useState(false);
     const [newCategoryName, setNewCategoryName] = useState('');
     const [savingCategory, setSavingCategory] = useState(false);
+    const [importModalOpen, setImportModalOpen] = useState(false);
+    const [importFile, setImportFile] = useState(null);
+    const [importMode, setImportMode] = useState('allotment'); // 'allotment' | 'legacy'
+    const [parsedAllotmentRows, setParsedAllotmentRows] = useState([]);
+    const [legacyBlocksToUpload, setLegacyBlocksToUpload] = useState([]);
+    const [importing, setImporting] = useState(false);
+    const [importSummary, setImportSummary] = useState(null);
+    const fileInputRef = useRef(null);
     const [formData, setFormData] = useState({
         name: '', block: 'Boys Hostel', warden: '', wardenContact: '', officeHours: '', address: '', capacityPerRoom: 4, floorCount: 1, floors: [{ floorName: 'Ground Floor', roomCount: '', roomsString: '' }]
     });
@@ -222,128 +233,266 @@ const ManageBlocks = () => {
         }
     };
 
-    const handleDownloadTemplate = () => {
-        const csvContent = "data:text/csv;charset=utf-8,"
-            + "Category,Block Name,Incharge Name,Incharge Contact,Capacity Per Room,Floor Name,Rooms Count,Room Numbers (Use space after comma e.g. 101, 102)\n"
-            + "Boys Hostel,Boys Hostel Block A,Vishnu,9143143143,4,Ground Floor,5,\"101, 102, 103, 104, 105\"";
-
-        const encodedUri = encodeURI(csvContent);
-        const link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        link.setAttribute("download", "hostel_blocks_template.csv");
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+    const cleanCell = (val) => {
+        if (val === undefined || val === null) return '';
+        return String(val).replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
     };
 
-    const handleFileUpload = (e) => {
-        const file = e.target.files[0];
+    const handleDownloadTemplate = () => {
+        const sampleRows = [
+            {
+                'Category': 'Boys Hostel',
+                'Block Name': 'Block-F',
+                'Floor': 'First floor',
+                'Room No': '101',
+                'Allot Count': 4,
+                'University': 'Aditya University',
+                'Individul room count': 5
+            },
+            {
+                'Category': 'Boys Hostel',
+                'Block Name': 'Block-F',
+                'Floor': 'First floor',
+                'Room No': '102',
+                'Allot Count': 3,
+                'University': 'Andhra University',
+                'Individul room count': 3
+            }
+        ];
+        const worksheet = XLSX.utils.json_to_sheet(sampleRows);
+        worksheet['!cols'] = [
+            { wch: 16 },
+            { wch: 16 },
+            { wch: 16 },
+            { wch: 12 },
+            { wch: 14 },
+            { wch: 44 },
+            { wch: 22 }
+        ];
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, worksheet, 'Room Allotment');
+        XLSX.writeFile(workbook, 'hostel_room_allotment_template.xlsx');
+    };
+
+    const handleOpenImportModal = () => {
+        setImportFile(null);
+        setImportMode('allotment');
+        setParsedAllotmentRows([]);
+        setLegacyBlocksToUpload([]);
+        setImportSummary(null);
+        setImportModalOpen(true);
+    };
+
+    const handleFileSelect = (e) => {
+        const file = e.target.files?.[0];
         if (!file) return;
 
+        setImportFile(file);
+        setImportSummary(null);
+
         const reader = new FileReader();
-        reader.onload = async (event) => {
-            const text = event.target.result;
+        reader.onload = (evt) => {
+            try {
+                const data = new Uint8Array(evt.target.result);
+                const wb = XLSX.read(data, { type: 'array', cellDates: false });
+                const ws = wb.Sheets[wb.SheetNames[0]];
+                const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true });
 
-            // Basic CSV parser that respects quotes
-            const rows = [];
-            let row = [];
-            let inQuotes = false;
-            let currentValue = '';
-
-            for (let i = 0; i < text.length; i++) {
-                const char = text[i];
-                if (char === '"') {
-                    inQuotes = !inQuotes;
-                } else if (char === ',' && !inQuotes) {
-                    row.push(currentValue);
-                    currentValue = '';
-                } else if (char === '\n' && !inQuotes) {
-                    row.push(currentValue);
-                    rows.push(row);
-                    row = [];
-                    currentValue = '';
-                } else if (char !== '\r') {
-                    currentValue += char;
-                }
-            }
-            if (currentValue || row.length > 0) {
-                row.push(currentValue);
-                rows.push(row);
-            }
-
-            if (rows.length < 2) {
-                toast.error('CSV is empty or missing data rows');
-                return;
-            }
-
-            const headers = rows[0].map(h => h.trim());
-            const dataRows = rows.slice(1).filter(r => r.some(c => c.trim() !== ''));
-            const blocksMap = {};
-
-            for (const r of dataRows) {
-                const getVal = (colName) => {
-                    const idx = headers.indexOf(colName);
-                    return idx !== -1 && r[idx] ? r[idx].trim() : '';
-                };
-
-                const blockName = getVal('Block Name');
-                if (!blockName) continue;
-
-                if (!blocksMap[blockName]) {
-                    blocksMap[blockName] = {
-                        name: blockName,
-                        block: getVal('Category') || 'Boys Hostel',
-                        warden: getVal('Incharge Name') || getVal('Warden Name'),
-                        wardenContact: getVal('Incharge Contact') || getVal('Warden Contact'),
-                        capacityPerRoom: parseInt(getVal('Capacity Per Room'), 10) || 4,
-                        floors: []
-                    };
+                if (!Array.isArray(matrix) || matrix.length < 2) {
+                    toast.warning('The selected file is empty or missing data rows.');
+                    setParsedAllotmentRows([]);
+                    setLegacyBlocksToUpload([]);
+                    return;
                 }
 
-                const roomColHeader = headers.find(h => h.includes('Room Numbers'));
-                const roomsString = getVal(roomColHeader || 'Room Numbers (Comma Separated)');
+                const rawHeaders = matrix[0].map(cleanCell);
+                const normHeaders = rawHeaders.map(h => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
 
-                const floorName = getVal('Floor Name');
-                if (floorName) {
-                    blocksMap[blockName].floors.push({
-                        floorName: floorName,
-                        roomCount: parseInt(getVal('Rooms Count'), 10) || 0,
-                        rooms: roomsString.split(',').map(room => room.trim()).filter(room => room)
+                // Detect legacy CSV block-only format (has "Room Numbers" header)
+                const isLegacyFormat = rawHeaders.some(h => h.toLowerCase().includes('room numbers'));
+                if (isLegacyFormat) {
+                    setImportMode('legacy');
+                    const blocksMap = {};
+                    const dataRows = matrix.slice(1).filter(r => Array.isArray(r) && r.some(c => cleanCell(c) !== ''));
+                    for (const r of dataRows) {
+                        const getVal = (colName) => {
+                            const idx = rawHeaders.indexOf(colName);
+                            return idx !== -1 && r[idx] !== undefined ? cleanCell(r[idx]) : '';
+                        };
+                        const blockName = getVal('Block Name');
+                        if (!blockName) continue;
+                        if (!blocksMap[blockName]) {
+                            blocksMap[blockName] = {
+                                name: blockName,
+                                block: getVal('Category') || 'Boys Hostel',
+                                warden: getVal('Incharge Name') || getVal('Warden Name'),
+                                wardenContact: getVal('Incharge Contact') || getVal('Warden Contact'),
+                                capacityPerRoom: parseInt(getVal('Capacity Per Room'), 10) || 4,
+                                floors: []
+                            };
+                        }
+                        const roomColHeader = rawHeaders.find(h => h.includes('Room Numbers'));
+                        const roomsString = getVal(roomColHeader || 'Room Numbers (Comma Separated)');
+                        const floorName = getVal('Floor Name');
+                        if (floorName) {
+                            blocksMap[blockName].floors.push({
+                                floorName,
+                                roomCount: parseInt(getVal('Rooms Count'), 10) || 0,
+                                rooms: roomsString.split(',').map(rm => rm.trim()).filter(Boolean)
+                            });
+                        }
+                    }
+                    const list = Object.values(blocksMap);
+                    setLegacyBlocksToUpload(list);
+                    setParsedAllotmentRows([]);
+                    if (list.length === 0) toast.warning('No valid block data found in file.');
+                    return;
+                }
+
+                // New Room Allotment Excel format:
+                // Category | Block Name | Floor | Room No | (blank/Allot Count) | University | Individul room count
+                setImportMode('allotment');
+                const findCol = (candidates) => normHeaders.findIndex(h => candidates.includes(h));
+                const categoryIdx = findCol(['category', 'hostelcategory', 'hostel']);
+                const blockIdx = findCol(['blockname', 'block', 'building', 'buildingname']);
+                const floorIdx = findCol(['floor', 'floorname']);
+                const roomIdx = findCol(['roomno', 'roomnumber', 'room']);
+                const uniIdx = findCol(['university', 'universityname']);
+                const capIdx = findCol(['individulroomcount', 'individualroomcount', 'roomcount', 'capacity', 'capacityperroom', 'roomcapacity']);
+                let countIdx = findCol(['count', 'allotcount', 'allottedcount', 'playerscount', 'playercount', 'slots', 'beds', 'requiredcount']);
+
+                // Handle unnamed column 5 between Room No and University
+                if (countIdx === -1 && roomIdx !== -1 && uniIdx === roomIdx + 2 && !normHeaders[roomIdx + 1]) {
+                    countIdx = roomIdx + 1;
+                }
+
+                const parsed = [];
+                for (let i = 1; i < matrix.length; i++) {
+                    const arr = matrix[i];
+                    if (!Array.isArray(arr) || !arr.some(c => cleanCell(c) !== '')) continue;
+                    parsed.push({
+                        row: i + 1,
+                        category: categoryIdx !== -1 ? cleanCell(arr[categoryIdx]) : '',
+                        blockName: blockIdx !== -1 ? cleanCell(arr[blockIdx]) : '',
+                        floor: floorIdx !== -1 ? cleanCell(arr[floorIdx]) : '',
+                        roomNo: roomIdx !== -1 ? cleanCell(arr[roomIdx]) : '',
+                        allotCount: countIdx !== -1 ? cleanCell(arr[countIdx]) : '',
+                        university: uniIdx !== -1 ? cleanCell(arr[uniIdx]) : '',
+                        individualRoomCount: capIdx !== -1 ? cleanCell(arr[capIdx]) : ''
                     });
                 }
-            }
 
-            const blocksToUpload = Object.values(blocksMap);
-            if (blocksToUpload.length === 0) {
-                toast.error('No valid block data found in CSV');
+                setParsedAllotmentRows(parsed);
+                setLegacyBlocksToUpload([]);
+                if (parsed.length === 0) {
+                    toast.warning('The selected file has no data rows.');
+                }
+            } catch (err) {
+                console.error('Parse error:', err);
+                toast.error('Could not parse file. Please upload a valid .xlsx, .xls, or .csv file.');
+                setImportFile(null);
+                setParsedAllotmentRows([]);
+                setLegacyBlocksToUpload([]);
+            }
+        };
+        reader.readAsArrayBuffer(file);
+        e.target.value = '';
+    };
+
+    const handleExecuteImport = async () => {
+        if (importMode === 'legacy') {
+            if (legacyBlocksToUpload.length === 0) {
+                toast.error('No valid block rows found to upload.');
                 return;
             }
-
-            setLoading(true);
+            setImporting(true);
             let successCount = 0;
             let errorCount = 0;
-
-            for (const block of blocksToUpload) {
+            for (const block of legacyBlocksToUpload) {
                 try {
                     const response = await blocksAPI.create(block);
                     if (response.ok) successCount++;
                     else errorCount++;
-                } catch (err) {
+                } catch {
                     errorCount++;
                 }
             }
-
+            setImporting(false);
             if (errorCount > 0) {
                 toast.warning(`Upload finished: ${successCount} added, ${errorCount} failed (duplicates?)`);
             } else {
                 toast.success(`Upload successful: ${successCount} blocks added`);
             }
-
-            setLoading(false);
             fetchBlocks();
-            e.target.value = null; // reset input
-        };
-        reader.readAsText(file);
+            setImportModalOpen(false);
+            return;
+        }
+
+        if (parsedAllotmentRows.length === 0) {
+            toast.error('Please select a valid Excel or CSV file with room allotment rows.');
+            return;
+        }
+
+        setImporting(true);
+        try {
+            const res = await blocksAPI.importAllotments({ rows: parsedAllotmentRows });
+            const data = await res.json();
+            if (res.ok && data.success) {
+                setImportSummary(data.summary);
+                toast.success(data.message || 'Blocks & room allotments imported successfully!');
+                fetchBlocks();
+            } else {
+                toast.error(data.message || 'Failed to import block allotments');
+            }
+        } catch (err) {
+            console.error('Import error:', err);
+            toast.error('Server error while importing block allotments');
+        } finally {
+            setImporting(false);
+        }
+    };
+
+    const handleDownloadUnmatchedExcel = () => {
+        const unmatchedList = importSummary?.unmatched || [];
+        if (unmatchedList.length === 0) {
+            toast.info('No unmatched details to export.');
+            return;
+        }
+
+        const dataToExport = unmatchedList.map((u, idx) => ({
+            'S.No': idx + 1,
+            'Row': u.row || idx + 2,
+            'Category': u.category || '',
+            'Block Name': u.blockName || '',
+            'Floor': u.floor || '',
+            'Room No': u.roomNo || '',
+            'Allot Count': u.allotCount ?? '',
+            'University': u.university || '',
+            'Individul room count': u.individualRoomCount ?? '',
+            'Reason': u.reason || 'University not found in Player Mapping'
+        }));
+
+        const worksheet = XLSX.utils.json_to_sheet(dataToExport);
+        worksheet['!cols'] = [
+            { wch: 6 },
+            { wch: 8 },
+            { wch: 16 },
+            { wch: 16 },
+            { wch: 16 },
+            { wch: 12 },
+            { wch: 14 },
+            { wch: 44 },
+            { wch: 22 },
+            { wch: 38 }
+        ];
+
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, worksheet, 'Unmatched Rooms');
+
+        const fileBase = importFile?.name ? importFile.name.replace(/\.[^/.]+$/, '') : 'manage_blocks';
+        const dateStr = new Date().toISOString().slice(0, 10);
+        XLSX.writeFile(workbook, `${fileBase}_unmatched_${dateStr}.xlsx`);
+        toast.success(`Exported ${dataToExport.length} unmatched row(s) to Excel!`);
     };
 
     return (
@@ -448,9 +597,8 @@ const ManageBlocks = () => {
                     <Button variant="outlined" startIcon={<DownloadIcon />} onClick={handleDownloadTemplate} sx={{ color: '#0b5299', borderColor: '#0b5299', flex: { xs: '1 1 auto', md: 'none' } }}>
                         Template
                     </Button>
-                    <Button variant="outlined" component="label" sx={{ color: '#0b5299', borderColor: '#0b5299', flex: { xs: '1 1 auto', md: 'none' } }}>
-                        Upload CSV
-                        <input type="file" hidden accept=".csv" onChange={handleFileUpload} />
+                    <Button variant="outlined" startIcon={<CloudUploadOutlinedIcon />} onClick={handleOpenImportModal} sx={{ color: '#d06c38', borderColor: '#d06c38', '&:hover': { borderColor: '#b95929', bgcolor: '#fff7ed' }, flex: { xs: '1 1 auto', md: 'none' } }}>
+                        Upload Excel / CSV
                     </Button>
                     <Button variant="outlined" startIcon={<CategoryIcon />} onClick={() => setCategoryModalOpen(true)} sx={{ color: '#0b5299', borderColor: '#0b5299', flex: { xs: '1 1 auto', md: 'none' } }}>
                         Categories
@@ -797,6 +945,238 @@ const ManageBlocks = () => {
                     <Button onClick={() => setCategoryModalOpen(false)} variant="contained" sx={{ bgcolor: '#0b5299', textTransform: 'none' }}>
                         Done
                     </Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* Upload Excel / CSV Modal (Blocks + Player Mapping Room Allotment) */}
+            <Dialog open={importModalOpen} onClose={() => !importing && setImportModalOpen(false)} maxWidth="md" fullWidth>
+                <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 700 }}>
+                    Upload Hostel Blocks &amp; Room Allotment (Excel / CSV)
+                    <IconButton size="small" onClick={() => !importing && setImportModalOpen(false)}>
+                        <CloseIcon />
+                    </IconButton>
+                </DialogTitle>
+                <DialogContent dividers>
+                    <Alert severity="info" sx={{ mb: 2 }}>
+                        Supported columns: <b>Category</b>, <b>Block Name</b>, <b>Floor</b>, <b>Room No</b>, <b>Allot Count</b> (optional), <b>University</b>, <b>Individul room count</b>.
+                        Universities are matched against <b>Player Mapping</b> and allotted into <b>Accommodation</b> automatically.
+                    </Alert>
+
+                    <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept=".xlsx,.xls,.csv"
+                        style={{ display: 'none' }}
+                        onChange={handleFileSelect}
+                    />
+
+                    <Box
+                        onClick={() => !importing && fileInputRef.current?.click()}
+                        sx={{
+                            border: '2px dashed #cbd5e1',
+                            borderRadius: 2.5,
+                            p: 3.5,
+                            textAlign: 'center',
+                            cursor: importing ? 'not-allowed' : 'pointer',
+                            bgcolor: '#f8fafc',
+                            '&:hover': { borderColor: '#0b5299', bgcolor: '#eff6ff' },
+                            transition: 'all 0.2s ease'
+                        }}
+                    >
+                        <CloudUploadOutlinedIcon sx={{ fontSize: 40, color: '#0b5299', mb: 1 }} />
+                        <Typography sx={{ fontWeight: 700, color: '#0f172a' }}>
+                            {importFile ? importFile.name : 'Click to choose Excel (.xlsx, .xls) or CSV (.csv) file'}
+                        </Typography>
+                        <Typography variant="caption" sx={{ color: '#64748b', display: 'block', mt: 0.5 }}>
+                            {importFile
+                                ? importMode === 'legacy'
+                                    ? `${(importFile.size / 1024).toFixed(1)} KB • ${legacyBlocksToUpload.length} block(s) detected (Legacy CSV)`
+                                    : `${(importFile.size / 1024).toFixed(1)} KB • ${parsedAllotmentRows.length} row(s) detected`
+                                : 'Expected columns: Category | Block Name | Floor | Room No | Allot Count | University | Individul room count'}
+                        </Typography>
+                    </Box>
+
+                    {/* Preview Table */}
+                    {importMode === 'allotment' && parsedAllotmentRows.length > 0 && !importSummary && (
+                        <Box sx={{ mt: 2.5 }}>
+                            <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1, color: '#334155' }}>
+                                Preview (showing {Math.min(10, parsedAllotmentRows.length)} of {parsedAllotmentRows.length} rows):
+                            </Typography>
+                            <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 280 }}>
+                                <Table size="small" stickyHeader>
+                                    <TableHead>
+                                        <TableRow>
+                                            <TableCell sx={{ fontWeight: 700 }}>Category</TableCell>
+                                            <TableCell sx={{ fontWeight: 700 }}>Block Name</TableCell>
+                                            <TableCell sx={{ fontWeight: 700 }}>Floor</TableCell>
+                                            <TableCell sx={{ fontWeight: 700 }}>Room No</TableCell>
+                                            <TableCell sx={{ fontWeight: 700 }}>Count</TableCell>
+                                            <TableCell sx={{ fontWeight: 700 }}>University</TableCell>
+                                            <TableCell sx={{ fontWeight: 700 }}>Room Capacity</TableCell>
+                                        </TableRow>
+                                    </TableHead>
+                                    <TableBody>
+                                        {parsedAllotmentRows.slice(0, 10).map((row, idx) => (
+                                            <TableRow key={idx}>
+                                                <TableCell>{row.category || '—'}</TableCell>
+                                                <TableCell>{row.blockName || '—'}</TableCell>
+                                                <TableCell>{row.floor || '—'}</TableCell>
+                                                <TableCell sx={{ fontWeight: 600 }}>{row.roomNo || '—'}</TableCell>
+                                                <TableCell>{row.allotCount || '—'}</TableCell>
+                                                <TableCell>{row.university || '—'}</TableCell>
+                                                <TableCell>{row.individualRoomCount || '—'}</TableCell>
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                            </TableContainer>
+                        </Box>
+                    )}
+
+                    {/* Import Result Summary */}
+                    {importSummary && (
+                        <Box sx={{ mt: 2.5 }}>
+                            <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5, color: '#0f172a' }}>
+                                Room Allotment &amp; Block Summary
+                            </Typography>
+                            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 1.5, mb: 2 }}>
+                                <Paper variant="outlined" sx={{ p: 1.5, textAlign: 'center', bgcolor: '#f0fdf4' }}>
+                                    <Typography variant="h6" sx={{ fontWeight: 700, color: '#15803d' }}>
+                                        {(importSummary.blocksCreatedCount || 0) + (importSummary.blocksUpdatedCount || 0)}
+                                    </Typography>
+                                    <Typography variant="caption" sx={{ color: '#166534' }}>Blocks Synced</Typography>
+                                </Paper>
+                                <Paper variant="outlined" sx={{ p: 1.5, textAlign: 'center', bgcolor: '#eff6ff' }}>
+                                    <Typography variant="h6" sx={{ fontWeight: 700, color: '#0b5299' }}>
+                                        {importSummary.matchedUniversitiesCount || 0}
+                                    </Typography>
+                                    <Typography variant="caption" sx={{ color: '#1e40af' }}>Matched Universities</Typography>
+                                </Paper>
+                                <Paper variant="outlined" sx={{ p: 1.5, textAlign: 'center', bgcolor: '#ecfdf5' }}>
+                                    <Typography variant="h6" sx={{ fontWeight: 700, color: '#047857' }}>
+                                        {importSummary.playersAllottedCount || 0}
+                                    </Typography>
+                                    <Typography variant="caption" sx={{ color: '#065f46' }}>Players Allotted</Typography>
+                                </Paper>
+                                <Paper variant="outlined" sx={{ p: 1.5, textAlign: 'center', bgcolor: '#f8fafc' }}>
+                                    <Typography variant="h6" sx={{ fontWeight: 700, color: '#334155' }}>
+                                        {importSummary.plansSavedCount || 0}
+                                    </Typography>
+                                    <Typography variant="caption" sx={{ color: '#475569' }}>Room Plans Saved</Typography>
+                                </Paper>
+                                <Paper variant="outlined" sx={{ p: 1.5, textAlign: 'center', bgcolor: '#fffbeb' }}>
+                                    <Typography variant="h6" sx={{ fontWeight: 700, color: '#b45309' }}>
+                                        {importSummary.unmatchedCount || 0}
+                                    </Typography>
+                                    <Typography variant="caption" sx={{ color: '#92400e' }}>Unmatched Rows</Typography>
+                                </Paper>
+                            </Box>
+
+                            {importSummary.unmatched?.length > 0 && (
+                                <Alert
+                                    severity="warning"
+                                    sx={{
+                                        mb: 1.5,
+                                        alignItems: 'flex-start',
+                                        '& .MuiAlert-message': { width: '100%' }
+                                    }}
+                                >
+                                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 1 }}>
+                                        <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#92400e' }}>
+                                            Unmatched Universities ({importSummary.unmatched.length} row{importSummary.unmatched.length === 1 ? '' : 's'} not found in Player Mapping):
+                                        </Typography>
+                                        <Button
+                                            variant="contained"
+                                            size="small"
+                                            startIcon={<FileDownloadOutlinedIcon sx={{ fontSize: 16 }} />}
+                                            onClick={handleDownloadUnmatchedExcel}
+                                            sx={{
+                                                bgcolor: '#d97706',
+                                                color: '#ffffff',
+                                                fontWeight: 700,
+                                                fontSize: '12px',
+                                                textTransform: 'none',
+                                                borderRadius: 1.5,
+                                                px: 1.5,
+                                                py: 0.4,
+                                                boxShadow: '0 2px 6px rgba(217, 119, 6, 0.25)',
+                                                '&:hover': { bgcolor: '#b45309' }
+                                            }}
+                                        >
+                                            Download Excel ({importSummary.unmatched.length})
+                                        </Button>
+                                    </Box>
+                                    <Box sx={{ maxHeight: 160, overflowY: 'auto', pr: 0.5 }}>
+                                        {importSummary.unmatched.slice(0, 10).map((u, i) => (
+                                            <Typography key={i} variant="caption" sx={{ display: 'block', color: '#78350f', lineHeight: 1.6 }}>
+                                                Row {u.row}: <strong>{u.university || '(Blank University)'}</strong> — {u.blockName} / {u.floor} / Room {u.roomNo} ({u.reason})
+                                            </Typography>
+                                        ))}
+                                        {importSummary.unmatched.length > 10 && (
+                                            <Typography variant="caption" sx={{ color: '#b45309', fontStyle: 'italic', display: 'block', mt: 0.5 }}>
+                                                + {importSummary.unmatched.length - 10} more unmatched row(s) (click "Download Excel" to get all rows)
+                                            </Typography>
+                                        )}
+                                    </Box>
+                                </Alert>
+                            )}
+
+                            {importSummary.errors?.length > 0 && (
+                                <Alert severity="error">
+                                    <Typography variant="caption" sx={{ fontWeight: 700, display: 'block', mb: 0.5 }}>
+                                        Row Errors:
+                                    </Typography>
+                                    {importSummary.errors.slice(0, 8).map((er, i) => (
+                                        <Typography key={i} variant="caption" sx={{ display: 'block' }}>
+                                            Row {er.row}: {er.reason}
+                                        </Typography>
+                                    ))}
+                                </Alert>
+                            )}
+                        </Box>
+                    )}
+                </DialogContent>
+                <DialogActions sx={{ px: 3, py: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Box>
+                        {importSummary?.unmatched?.length > 0 && (
+                            <Button
+                                variant="outlined"
+                                color="warning"
+                                size="small"
+                                startIcon={<FileDownloadOutlinedIcon />}
+                                onClick={handleDownloadUnmatchedExcel}
+                                sx={{
+                                    fontWeight: 700,
+                                    textTransform: 'none',
+                                    borderRadius: 1.5,
+                                    borderColor: '#d97706',
+                                    color: '#b45309',
+                                    '&:hover': { borderColor: '#b45309', bgcolor: '#fffbeb' }
+                                }}
+                            >
+                                Download Unmatched Excel ({importSummary.unmatched.length})
+                            </Button>
+                        )}
+                    </Box>
+                    <Box sx={{ display: 'flex', gap: 1 }}>
+                        <Button onClick={() => setImportModalOpen(false)} disabled={importing} sx={{ textTransform: 'none', color: '#64748b' }}>
+                            {importSummary ? 'Close' : 'Cancel'}
+                        </Button>
+                        {!importSummary && (
+                            <Button
+                                variant="contained"
+                                onClick={handleExecuteImport}
+                                disabled={importing || (importMode === 'legacy' ? legacyBlocksToUpload.length === 0 : parsedAllotmentRows.length === 0)}
+                                sx={{ bgcolor: '#0b5299', textTransform: 'none', fontWeight: 600 }}
+                            >
+                                {importing
+                                    ? <CircularProgress size={20} color="inherit" />
+                                    : importMode === 'legacy'
+                                        ? `Upload ${legacyBlocksToUpload.length} Block(s)`
+                                        : `Import & Allot ${parsedAllotmentRows.length} Row(s)`}
+                            </Button>
+                        )}
+                    </Box>
                 </DialogActions>
             </Dialog>
         </Box>
