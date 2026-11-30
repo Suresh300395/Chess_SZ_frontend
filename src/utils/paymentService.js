@@ -15,22 +15,47 @@ export const getEffectivePayableAmount = (actualAmount) => {
 
 let razorpayScriptPromise = null;
 
-const getCheckoutFaviconLogo = async () => {
-    const fallbackUrl = `${window.location.origin}${import.meta.env.BASE_URL}Circle_Logo_White.png`;
+const getCheckoutCollegeLogo = async () => {
+    const logoUrl = `${window.location.origin}${import.meta.env.BASE_URL}ADITYA%20LOGO2.png`;
+    if (window.location.protocol === 'https:' && !['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+        return logoUrl;
+    }
     try {
-        const iconEl = document.querySelector('link[rel~="icon"]');
-        const iconUrl = iconEl?.href || fallbackUrl;
-        const response = await fetch(iconUrl);
-        if (!response.ok) return iconUrl;
-        const blob = await response.blob();
         return await new Promise((resolve) => {
-            const reader = new FileReader();
-            reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : iconUrl);
-            reader.onerror = () => resolve(iconUrl);
-            reader.readAsDataURL(blob);
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => {
+                try {
+                    const size = 128;
+                    const canvas = document.createElement('canvas');
+                    canvas.width = size;
+                    canvas.height = size;
+                    const ctx = canvas.getContext('2d');
+                    if (!ctx) {
+                        resolve(logoUrl);
+                        return;
+                    }
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, size, size);
+                    const pad = 10;
+                    const maxW = size - pad * 2;
+                    const maxH = size - pad * 2;
+                    const scale = Math.min(maxW / (img.width || size), maxH / (img.height || size));
+                    const drawW = (img.width || size) * scale;
+                    const drawH = (img.height || size) * scale;
+                    const dx = (size - drawW) / 2;
+                    const dy = (size - drawH) / 2;
+                    ctx.drawImage(img, dx, dy, drawW, drawH);
+                    resolve(canvas.toDataURL('image/png'));
+                } catch {
+                    resolve(logoUrl);
+                }
+            };
+            img.onerror = () => resolve(logoUrl);
+            img.src = logoUrl;
         });
     } catch {
-        return fallbackUrl;
+        return logoUrl;
     }
 };
 
@@ -84,7 +109,7 @@ export const processOnlineMealPayment = async ({
 
     const [scriptLoaded, checkoutLogo] = await Promise.all([
         loadRazorpayScript(),
-        getCheckoutFaviconLogo()
+        getCheckoutCollegeLogo()
     ]);
     if (!scriptLoaded || !window.Razorpay) {
         throw new Error('Unable to load Razorpay Checkout. Please check your internet connection.');
@@ -108,8 +133,8 @@ export const processOnlineMealPayment = async ({
             name: 'Aditya University Chess Tournament',
             image: checkoutLogo,
             description: orderData.isTestingMode
-                ? `Chess Tournament Meal Fee Testing (Actual: ₹${orderData.actualAmount})`
-                : `Chess Tournament Meal Fee (₹${orderData.actualAmount})`,
+                ? `Chess Tournament - Meal Fee Testing (Actual: ₹${orderData.actualAmount})`
+                : `Chess Tournament - Meal Fee (₹${orderData.actualAmount})`,
             order_id: orderData.orderId,
             prefill: {
                 name: payerName || universityName || '',

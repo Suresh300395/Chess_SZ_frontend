@@ -36,6 +36,7 @@ import SecurityIcon from '@mui/icons-material/Security';
 import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import SyncIcon from '@mui/icons-material/Sync';
 import DownloadIcon from '@mui/icons-material/Download';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
@@ -54,6 +55,7 @@ import { AnimatedCard, AnimatedText } from '../animations';
 const Payments = () => {
     // Data state
     const [loading, setLoading] = useState(true);
+    const [syncing, setSyncing] = useState(false);
     const [summary, setSummary] = useState({
         grandTotalCollected: 0,
         foodTokenOnline: { totalAmount: 0, paidCount: 0, totalOrders: 0 },
@@ -104,6 +106,30 @@ const Payments = () => {
             toast.error(err.message || 'Failed to load payments data');
         } finally {
             if (!quiet) setLoading(false);
+        }
+    };
+
+    const handleSyncRazorpay = async () => {
+        setSyncing(true);
+        try {
+            const res = await paymentAPI.syncPending();
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                toast.error(data.error || 'Failed to sync pending payments with Razorpay');
+                return;
+            }
+            const totalUpdated = (data.updatedOrders || 0) + (data.updatedPlayers || 0);
+            if (totalUpdated > 0) {
+                toast.success(data.message);
+            } else {
+                toast.info(data.message);
+            }
+            await fetchPayments(true);
+        } catch (err) {
+            console.error('Error syncing payments:', err);
+            toast.error(err.message || 'Failed to sync payments with Razorpay');
+        } finally {
+            setSyncing(false);
         }
     };
 
@@ -647,7 +673,28 @@ const Payments = () => {
                                 Payments
                             </Typography>
                         </Box>
-                        <Box sx={{ display: 'flex', gap: 1, width: { xs: '100%', sm: 'auto' }, justifyContent: { xs: 'flex-start', sm: 'flex-end' } }}>
+                        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', width: { xs: '100%', sm: 'auto' }, justifyContent: { xs: 'flex-start', sm: 'flex-end' } }}>
+                            {categoryFilter !== 'caution_deposit' && foodModeFilter !== 'offline' && (
+                                <Button
+                                    variant="outlined"
+                                    size="small"
+                                    startIcon={<SyncIcon className={syncing ? 'spin' : ''} />}
+                                    onClick={handleSyncRazorpay}
+                                    disabled={syncing || loading}
+                                    sx={{
+                                        textTransform: 'none',
+                                        fontWeight: 600,
+                                        borderRadius: 2,
+                                        borderColor: '#10b981',
+                                        color: '#047857',
+                                        bgcolor: '#ecfdf5',
+                                        flex: { xs: 1, sm: 'none' },
+                                        '&:hover': { borderColor: '#059669', bgcolor: '#d1fae5' }
+                                    }}
+                                >
+                                    {syncing ? 'Syncing...' : 'Sync Razorpay'}
+                                </Button>
+                            )}
                             <Button
                                 variant="outlined"
                                 size="small"
@@ -670,7 +717,7 @@ const Payments = () => {
                                 size="small"
                                 startIcon={<RefreshIcon className={loading ? 'spin' : ''} />}
                                 onClick={() => fetchPayments()}
-                                disabled={loading}
+                                disabled={loading || syncing}
                                 sx={{
                                     textTransform: 'none',
                                     fontWeight: 600,
