@@ -66,7 +66,7 @@ import io from 'socket.io-client';
 import { toast } from 'sonner';
 import CustomTabs from '../Common/Tabs';
 import { foodTokenAPI, SOCKET_URL } from '../../utils/api';
-import { MEAL_TYPES, EVENT_NAME, ORGANIZATION_NAME } from '../../config/foodTokenConfig';
+import { MEAL_TYPES, EVENT_NAME, ORGANIZATION_NAME, getMealCouponPrice } from '../../config/foodTokenConfig';
 import { printFoodToken, printMultipleFoodTokens } from './FoodTokens/FoodTokenPrint';
 import { AnimatedCard, AnimatedText } from '../animations';
 import { formatDateDDMMYYYY } from '../../utils/dateUtils';
@@ -1214,37 +1214,91 @@ const FoodTokens = () => {
         }
     };
 
-    // Check if any participants in bulk modal have pending payment
-    const bulkPendingPaymentInfo = useMemo(() => {
-        if (!bulkDialogPeople || bulkDialogPeople.length === 0) {
-            return { hasPending: false, totalAmount: 0, pendingPeople: [] };
+    const computeSelectedPendingPayment = useCallback((dialogPeople = [], mealsMap = {}) => {
+        if (!dialogPeople || dialogPeople.length === 0) {
+            return { hasPending: false, totalAmount: 0, pendingPeople: [], selectionsByPerson: {} };
         }
-        const pendingPeople = bulkDialogPeople.filter(p => {
-            const isPaid = String(p.mealPaymentStatus || '').trim().toLowerCase() === 'paid';
-            const hasAmount = Number(p.mealTotalAmount || 0) > 0;
-            // Only pending if payment is NOT marked as Paid
-            return hasAmount && !isPaid;
-        });
-        const totalAmount = pendingPeople.reduce((sum, p) => sum + Number(p.mealTotalAmount || 0), 0);
-        return {
-            hasPending: pendingPeople.length > 0,
-            totalAmount,
-            pendingPeople
-        };
-    }, [bulkDialogPeople]);
+        const checkedItems = Object.entries(mealsMap || {})
+            .filter(([, isSelected]) => Boolean(isSelected))
+            .map(([key]) => {
+                const lastUnderscore = key.lastIndexOf('_');
+                return {
+                    key,
+                    mealDate: key.substring(0, lastUnderscore),
+                    mealType: key.substring(lastUnderscore + 1)
+                };
+            })
+            .filter(item => item.mealDate && item.mealType);
 
-    // Check if team/single selected participant has pending payment
-    const teamPendingPaymentInfo = useMemo(() => {
-        if (!selectedPerson) return { hasPending: false, totalAmount: 0, pendingPeople: [] };
-        const isPaid = String(selectedPerson.mealPaymentStatus || '').trim().toLowerCase() === 'paid';
-        const hasAmount = Number(selectedPerson.mealTotalAmount || 0) > 0;
-        const hasPending = hasAmount && !isPaid;
+        const pendingPeople = [];
+        const selectionsByPerson = {};
+        let totalAmount = 0;
+
+        dialogPeople.forEach(p => {
+            const isFullPaid = String(p.mealPaymentStatus || '').trim().toLowerCase() === 'paid';
+            if (isFullPaid) return;
+
+            const paidKeySet = new Set(Array.isArray(p.paidMealKeys) ? p.paidMealKeys : []);
+            const stayDates = generateDateRange(p.arrivalDate, p.departureDate);
+            const stayDateSet = stayDates.length > 0 ? new Set(stayDates) : null;
+
+            const unpaidForPerson = [];
+            const byDateMap = new Map();
+
+            checkedItems.forEach(({ key, mealDate, mealType }) => {
+                if (stayDateSet && !stayDateSet.has(mealDate)) return;
+                const alreadyIssued = Boolean(p.tokensByDate?.[mealDate]?.[mealType]);
+                if (paidKeySet.has(key) || alreadyIssued) return;
+
+                const price = getMealCouponPrice(mealType);
+                if (price <= 0) return;
+
+                unpaidForPerson.push({ mealDate, mealType, key, price });
+                if (!byDateMap.has(mealDate)) {
+                    byDateMap.set(mealDate, { date: mealDate, breakfast: false, lunch: false, dinner: false });
+                }
+                const dayEntry = byDateMap.get(mealDate);
+                const mLower = mealType.toLowerCase();
+                if (mLower === 'breakfast') dayEntry.breakfast = true;
+                if (mLower === 'lunch') dayEntry.lunch = true;
+                if (mLower === 'dinner') dayEntry.dinner = true;
+            });
+
+            const personAmount = unpaidForPerson.reduce((sum, c) => sum + c.price, 0);
+            if (personAmount > 0) {
+                totalAmount += personAmount;
+                selectionsByPerson[String(p.personRef)] = unpaidForPerson.map(c => ({
+                    mealDate: c.mealDate,
+                    mealType: c.mealType
+                }));
+                pendingPeople.push({
+                    ...p,
+                    selectedPayAmount: personAmount,
+                    selectedMealPlanForPayment: Array.from(byDateMap.values()),
+                    selectedCouponKeys: unpaidForPerson.map(c => c.key)
+                });
+            }
+        });
+
         return {
-            hasPending,
-            totalAmount: Number(selectedPerson.mealTotalAmount || 0),
-            pendingPeople: hasPending ? [selectedPerson] : []
+            hasPending: pendingPeople.length > 0 && totalAmount > 0,
+            totalAmount,
+            pendingPeople,
+            selectionsByPerson
         };
-    }, [selectedPerson]);
+    }, []);
+
+    // Check if any participants in bulk modal have pending payment for currently selected coupons
+    const bulkPendingPaymentInfo = useMemo(
+        () => computeSelectedPendingPayment(bulkDialogPeople, bulkDialogMeals),
+        [computeSelectedPendingPayment, bulkDialogPeople, bulkDialogMeals]
+    );
+
+    // Check if team/single selected participant has pending payment for currently selected coupons
+    const teamPendingPaymentInfo = useMemo(
+        () => computeSelectedPendingPayment(selectedPerson ? [selectedPerson] : [], selectedTeamMeals),
+        [computeSelectedPendingPayment, selectedPerson, selectedTeamMeals]
+    );
 
     // Action button handlers: if payment is pending, prompt payment modal; otherwise issue & print
     const handleBulkActionButtonClick = () => {
@@ -1259,6 +1313,7 @@ const FoodTokens = () => {
                 totalAmount: bulkPendingPaymentInfo.totalAmount,
                 optedPlayersCount: bulkPendingPaymentInfo.pendingPeople.length,
                 targetPeople: bulkPendingPaymentInfo.pendingPeople,
+                selectionsByPerson: bulkPendingPaymentInfo.selectionsByPerson,
                 dialogSource: 'bulk'
             });
         } else {
@@ -1276,8 +1331,9 @@ const FoodTokens = () => {
                 open: true,
                 step: 'select',
                 totalAmount: teamPendingPaymentInfo.totalAmount,
-                optedPlayersCount: 1,
-                targetPeople: [selectedPerson],
+                optedPlayersCount: teamPendingPaymentInfo.pendingPeople.length,
+                targetPeople: teamPendingPaymentInfo.pendingPeople,
+                selectionsByPerson: teamPendingPaymentInfo.selectionsByPerson,
                 dialogSource: 'team'
             });
         } else {
@@ -1285,8 +1341,34 @@ const FoodTokens = () => {
         }
     };
 
+    const applyUpdatedPaymentState = (personRefs, mode, updatedPeopleList = []) => {
+        const updatedMap = new Map(
+            (Array.isArray(updatedPeopleList) ? updatedPeopleList : []).map(u => [String(u.personRef), u])
+        );
+        const patchPayment = (p) => {
+            if (!p) return p;
+            const refStr = String(p.personRef);
+            const isMatched = personRefs.some(ref => String(ref) === refStr);
+            if (!isMatched) return p;
+            const serverPatch = updatedMap.get(refStr);
+            if (serverPatch) {
+                return {
+                    ...p,
+                    mealPaymentMode: serverPatch.mealPaymentMode || mode,
+                    mealPaymentStatus: serverPatch.mealPaymentStatus || 'Paid',
+                    mealPaidAmount: serverPatch.mealPaidAmount ?? p.mealPaidAmount,
+                    paidMealKeys: Array.isArray(serverPatch.paidMealKeys) ? serverPatch.paidMealKeys : p.paidMealKeys
+                };
+            }
+            return { ...p, mealPaymentMode: mode, mealPaymentStatus: 'Paid' };
+        };
+        setSelectedPerson(prev => patchPayment(prev));
+        setPeopleList(prev => prev.map(patchPayment));
+        setBulkDialogPeople(prev => prev.map(patchPayment));
+    };
+
     const handleConfirmOfflineAndIssue = async () => {
-        const { targetPeople, dialogSource } = paymentModal;
+        const { targetPeople, selectionsByPerson, dialogSource } = paymentModal;
         if (!targetPeople || targetPeople.length === 0) return;
 
         setSubmittingPayment(true);
@@ -1295,19 +1377,13 @@ const FoodTokens = () => {
             const res = await foodTokenAPI.confirmPayment({
                 personRefs,
                 registrationId: targetPeople[0]?.registrationId,
-                paymentMode: 'Offline'
+                paymentMode: 'Offline',
+                selectionsByPerson: selectionsByPerson || {}
             });
             const data = await res.json();
             if (res.ok) {
                 toast.success(data.message || 'Offline payment confirmed successfully!');
-                const patchPayment = (p) => {
-                    if (!p) return p;
-                    const isMatched = personRefs.some(ref => String(ref) === String(p.personRef));
-                    return isMatched ? { ...p, mealPaymentMode: 'Offline', mealPaymentStatus: 'Paid' } : p;
-                };
-                setSelectedPerson(prev => patchPayment(prev));
-                setPeopleList(prev => prev.map(patchPayment));
-                setBulkDialogPeople(prev => prev.map(patchPayment));
+                applyUpdatedPaymentState(personRefs, 'Offline', data.updatedPeople);
                 setPaymentModal(prev => ({ ...prev, open: false }));
 
                 if (dialogSource === 'bulk') {
@@ -1326,7 +1402,7 @@ const FoodTokens = () => {
     };
 
     const handleOnlinePayAndIssue = async () => {
-        const { targetPeople, dialogSource } = paymentModal;
+        const { targetPeople, selectionsByPerson, dialogSource } = paymentModal;
         if (!targetPeople || targetPeople.length === 0) return;
 
         setOnlinePaying(true);
@@ -1336,9 +1412,11 @@ const FoodTokens = () => {
                 aiuId: p.aiuId || '',
                 mobileNo: p.identifier || p.mobileNo,
                 foodWilling: p.foodWilling || 'Yes',
-                arrivalDate: p.arrivalDate,
-                departureDate: p.departureDate,
-                mealPlan: p.mealPlan || []
+                arrivalDate: '',
+                departureDate: '',
+                mealPlan: Array.isArray(p.selectedMealPlanForPayment) && p.selectedMealPlanForPayment.length > 0
+                    ? p.selectedMealPlanForPayment
+                    : (p.mealPlan || [])
             }));
 
             const firstPayer = targetPeople[0];
@@ -1357,20 +1435,14 @@ const FoodTokens = () => {
                 registrationId: firstPayer.registrationId,
                 paymentMode: 'Online',
                 orderId: paymentResult.orderId,
-                paymentId: paymentResult.paymentId
+                paymentId: paymentResult.paymentId,
+                selectionsByPerson: selectionsByPerson || {}
             });
             const data = await res.json();
 
             if (res.ok) {
                 toast.success(data.message || 'Online payment verified & confirmed!');
-                const patchPayment = (p) => {
-                    if (!p) return p;
-                    const isMatched = personRefs.some(ref => String(ref) === String(p.personRef));
-                    return isMatched ? { ...p, mealPaymentMode: 'Online', mealPaymentStatus: 'Paid' } : p;
-                };
-                setSelectedPerson(prev => patchPayment(prev));
-                setPeopleList(prev => prev.map(patchPayment));
-                setBulkDialogPeople(prev => prev.map(patchPayment));
+                applyUpdatedPaymentState(personRefs, 'Online', data.updatedPeople);
                 setPaymentModal(prev => ({ ...prev, open: false }));
 
                 if (dialogSource === 'bulk') {
@@ -2048,7 +2120,11 @@ const FoodTokens = () => {
                                                                                 {person.mealTotalAmount > 0 && (
                                                                                     <Chip
                                                                                         size="small"
-                                                                                        label={`₹${Number(person.mealTotalAmount).toLocaleString('en-IN')}${person.mealPaymentMode ? ` (${person.mealPaymentMode})` : ''}`}
+                                                                                        label={
+                                                                                            person.mealPaymentStatus === 'Partial' && person.mealPaidAmount > 0
+                                                                                                ? `₹${Number(person.mealPaidAmount).toLocaleString('en-IN')}/₹${Number(person.mealTotalAmount).toLocaleString('en-IN')}${person.mealPaymentMode ? ` (${person.mealPaymentMode})` : ''}`
+                                                                                                : `₹${Number(person.mealTotalAmount).toLocaleString('en-IN')}${person.mealPaymentMode ? ` (${person.mealPaymentMode})` : ''}`
+                                                                                        }
                                                                                         sx={{
                                                                                             fontSize: '10px',
                                                                                             height: 20,
@@ -3997,7 +4073,7 @@ const FoodTokens = () => {
                                                             </Typography>
                                                             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25 }}>
                                                                 <Typography sx={{ fontSize: '11px', color: isOpted ? '#64748b' : '#94a3b8' }}>
-                                                                    Coupon
+                                                                    Coupon • ₹{getMealCouponPrice(meal)}
                                                                 </Typography>
                                                                 {!isOpted && (
                                                                     <Chip
@@ -4419,7 +4495,7 @@ const FoodTokens = () => {
                                                             </Typography>
                                                             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25 }}>
                                                                 <Typography sx={{ fontSize: '11px', color: isOpted ? '#64748b' : '#94a3b8' }}>
-                                                                    Coupon
+                                                                    Coupon • ₹{getMealCouponPrice(meal)}
                                                                 </Typography>
                                                                 {!isOpted && (
                                                                     <Chip

@@ -1,6 +1,18 @@
 export const ORGANIZATION_NAME = 'Aditya University';
 export const EVENT_NAME = 'South Zone Inter-University Chess (Men) Tournament';
 export const MEAL_TYPES = ['Breakfast', 'Lunch', 'Dinner'];
+export const MEAL_PRICES = {
+    Breakfast: 50,
+    Lunch: 100,
+    Dinner: 100
+};
+export const getMealCouponPrice = (mealType) => {
+    const lower = String(mealType || '').trim().toLowerCase();
+    if (lower === 'breakfast') return MEAL_PRICES.Breakfast;
+    if (lower === 'lunch') return MEAL_PRICES.Lunch;
+    if (lower === 'dinner') return MEAL_PRICES.Dinner;
+    return 0;
+};
 export const PAPER_WIDTH = '80mm'; // Standard 80mm thermal receipt width (or '58mm')
 
 // Expiration cutoff times for each meal
