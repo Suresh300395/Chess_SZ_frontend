@@ -214,18 +214,25 @@ const CautionDeposite = () => {
 
     // Filtered Team list
     const filteredTeamList = useMemo(() => {
+        const normalizeText = (val) => String(val || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        const query = normalizeText(searchQuery);
+
         return universityDepositList.filter(item => {
-            const query = searchQuery.toLowerCase();
-            const matchesQuery = item.universityName.toLowerCase().includes(query) ||
-                (item.deposit.paidBy?.name && item.deposit.paidBy.name.toLowerCase().includes(query)) ||
-                (item.deposit.collectedBy && item.deposit.collectedBy.toLowerCase().includes(query)) ||
-                (item.deposit.receiptNo && item.deposit.receiptNo.toLowerCase().includes(query));
+            const matchesQuery = !query ||
+                normalizeText(item.universityName).includes(query) ||
+                normalizeText(item.universityContact).includes(query) ||
+                normalizeText(item.deposit?.paidBy?.name).includes(query) ||
+                normalizeText(item.deposit?.paidByName).includes(query) ||
+                normalizeText(item.deposit?.collectedBy).includes(query) ||
+                normalizeText(item.deposit?.receiptNo).includes(query) ||
+                (Array.isArray(item.rooms) && item.rooms.some(r => normalizeText(r).includes(query))) ||
+                (Array.isArray(item.allottedMembers) && item.allottedMembers.some(m => normalizeText(m.name).includes(query) || normalizeText(m.phone).includes(query)));
 
             if (!matchesQuery) return false;
 
-            if (filterStatus === 'paid') return item.deposit.paid && item.deposit.refundStatus !== 'Refunded';
-            if (filterStatus === 'pending') return !item.deposit.paid && item.allottedMembers.length > 0;
-            if (filterStatus === 'refunded') return item.deposit.refundStatus === 'Refunded';
+            if (filterStatus === 'paid') return item.deposit?.paid && item.deposit?.refundStatus !== 'Refunded';
+            if (filterStatus === 'pending') return !item.deposit?.paid && item.allottedMembers.length > 0;
+            if (filterStatus === 'refunded') return item.deposit?.refundStatus === 'Refunded';
 
             return true;
         });

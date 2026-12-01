@@ -378,6 +378,16 @@ const HostelProvision = () => {
         return Object.values(groups).sort((a, b) => a.university.localeCompare(b.university));
     }, [mappedList]);
 
+    const [mappedUniSearch, setMappedUniSearch] = useState('');
+
+    const filteredMappedByUniversity = useMemo(() => {
+        const q = String(mappedUniSearch || '').trim().replace(/\s+/g, ' ').toLowerCase();
+        if (!q) return mappedByUniversity;
+        return mappedByUniversity.filter(u =>
+            String(u.university || '').replace(/\s+/g, ' ').toLowerCase().includes(q)
+        );
+    }, [mappedByUniversity, mappedUniSearch]);
+
     // State for Managing University Mapped Participants Modal
     const [manageUniModalOpen, setManageUniModalOpen] = useState(false);
     const [selectedUniName, setSelectedUniName] = useState('');
@@ -1831,7 +1841,34 @@ const HostelProvision = () => {
                         </Typography>
                     </Box>
 
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', width: { xs: '100%', sm: 'auto' } }}>
+                        <TextField
+                            size="small"
+                            placeholder="Search by university..."
+                            value={mappedUniSearch}
+                            onChange={(e) => setMappedUniSearch(e.target.value)}
+                            sx={{
+                                minWidth: { xs: '100%', sm: 240, md: 270 },
+                                bgcolor: '#ffffff',
+                                '& .MuiOutlinedInput-root': { borderRadius: 2 }
+                            }}
+                            slotProps={{
+                                input: {
+                                    startAdornment: (
+                                        <InputAdornment position="start">
+                                            <SearchIcon sx={{ color: '#94a3b8', fontSize: 19 }} />
+                                        </InputAdornment>
+                                    ),
+                                    endAdornment: mappedUniSearch ? (
+                                        <InputAdornment position="end">
+                                            <IconButton size="small" onClick={() => setMappedUniSearch('')}>
+                                                <ClearIcon fontSize="small" />
+                                            </IconButton>
+                                        </InputAdornment>
+                                    ) : null
+                                }
+                            }}
+                        />
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, bgcolor: '#ffffff', p: 0.4, borderRadius: 2, border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
                             <Tooltip title="Table View">
                                 <IconButton
@@ -1890,6 +1927,13 @@ const HostelProvision = () => {
                             Use the search box above to search by name or university and click "Map a Room".
                         </Typography>
                     </Paper>
+                ) : filteredMappedByUniversity.length === 0 ? (
+                    <Paper sx={{ py: 5, textAlign: 'center', color: '#64748b', borderRadius: 2.5, border: '1px solid #e2e8f0', boxShadow: 'none' }}>
+                        <SearchIcon sx={{ fontSize: 40, color: '#cbd5e1', mb: 1 }} />
+                        <Typography sx={{ fontWeight: 600, color: '#475569' }}>
+                            No universities found matching "{mappedUniSearch}".
+                        </Typography>
+                    </Paper>
                 ) : mappedViewMode === 'table' ? (
                     <TableContainer component={Paper} elevation={0} sx={{ borderRadius: 2.5, border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 1px 4px rgba(0,0,0,0.02)' }}>
                         <Table sx={{ minWidth: 650 }} aria-label="Universities mapped table">
@@ -1903,7 +1947,7 @@ const HostelProvision = () => {
                                 </TableRow>
                             </TableHead>
                             <TableBody>
-                                {mappedByUniversity.map((uniGroup, index) => {
+                                {filteredMappedByUniversity.map((uniGroup, index) => {
                                     const assignedRooms = [...new Set(uniGroup.members.map(m => m.roomAllocation?.roomNumber).filter(Boolean))];
                                     const count = uniGroup.members.length;
                                     return (
@@ -2009,7 +2053,7 @@ const HostelProvision = () => {
                 ) : (
                     /* Cards View */
                     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' }, gap: 2.5, width: '100%', minWidth: 0 }}>
-                        {mappedByUniversity.map((uniGroup) => {
+                        {filteredMappedByUniversity.map((uniGroup) => {
                             const assignedRooms = [...new Set(uniGroup.members.map(m => m.roomAllocation?.roomNumber).filter(Boolean))];
                             const count = uniGroup.members.length;
                             return (
