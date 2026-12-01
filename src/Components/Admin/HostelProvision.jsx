@@ -113,6 +113,8 @@ const HostelProvision = () => {
     const [cautionDepositAmount, setCautionDepositAmount] = useState('2000');
     const [cautionSubmitting, setCautionSubmitting] = useState(false);
     const [cautionReceiptModalOpen, setCautionReceiptModalOpen] = useState(false);
+    const [checkInDialogOpen, setCheckInDialogOpen] = useState(false);
+    const [checkInSearch, setCheckInSearch] = useState('');
 
     // Unassign confirmation dialog
     const [unassignDialogOpen, setUnassignDialogOpen] = useState(false);
@@ -209,6 +211,7 @@ const HostelProvision = () => {
                 setRawRegistrations(data);
                 let list = [];
                 data.forEach(reg => {
+                    const teamDepositPaid = Boolean(reg.cautionDeposit?.paid) && reg.cautionDeposit?.refundStatus !== 'Refunded';
                     if (reg.players && Array.isArray(reg.players)) {
                         reg.players.forEach(player => {
                             const hasMobile = Boolean(player.mobileNo && String(player.mobileNo).trim());
@@ -227,6 +230,8 @@ const HostelProvision = () => {
                                 foodWilling: player.foodWilling,
                                 hasLoginCredentials: true,
                                 accommodation: player.accommodation || 'No',
+                                cautionDepositPaid: teamDepositPaid,
+                                cautionDeposit: reg.cautionDeposit || null,
                                 roomAllocation: (player.roomAllocation && player.roomAllocation.roomNumber) ? player.roomAllocation : null
                             });
                         });
@@ -239,6 +244,7 @@ const HostelProvision = () => {
                             const hasLoginCreds = Boolean(coach.hasLoginCredentials);
                             if (!hasMobile || !hasFoodChoice || !hasLoginCreds) return;
 
+                            const coachDepositPaid = (Boolean(coach.cautionDeposit?.paid) && coach.cautionDeposit?.refundStatus !== 'Refunded') || teamDepositPaid;
                             list.push({
                                 registrationId: reg._id,
                                 id: coach._id || Math.random().toString(),
@@ -250,6 +256,8 @@ const HostelProvision = () => {
                                 foodWilling: coach.foodWilling || coach.foodType || '',
                                 hasLoginCredentials: true,
                                 accommodation: coach.accommodation || 'No',
+                                cautionDepositPaid: coachDepositPaid,
+                                cautionDeposit: coach.cautionDeposit?.paid ? coach.cautionDeposit : (reg.cautionDeposit || null),
                                 roomAllocation: (coach.roomAllocation && coach.roomAllocation.roomNumber) ? coach.roomAllocation : null
                             });
                         });
@@ -495,14 +503,55 @@ const HostelProvision = () => {
         }
     };
 
+    const checkedInMembers = useMemo(() => (
+        tabFilteredList.filter(p =>
+            String(p.accommodation || '').trim().toLowerCase() === 'yes' &&
+            Boolean(p.cautionDepositPaid)
+        )
+    ), [tabFilteredList]);
+
+    const checkedInByUniversity = useMemo(() => {
+        const uniMap = new Map();
+        checkedInMembers.forEach(m => {
+            const uni = m.university || 'Unknown University';
+            if (!uniMap.has(uni)) {
+                uniMap.set(uni, {
+                    university: uni,
+                    registrationId: m.registrationId,
+                    deposit: m.cautionDeposit || {},
+                    members: []
+                });
+            }
+            uniMap.get(uni).members.push(m);
+        });
+        return Array.from(uniMap.values()).sort((a, b) => a.university.localeCompare(b.university));
+    }, [checkedInMembers]);
+
+    const filteredCheckedInUniversities = useMemo(() => {
+        const q = checkInSearch.trim().toLowerCase();
+        if (!q) return checkedInByUniversity;
+        return checkedInByUniversity.filter(group => {
+            if (group.university.toLowerCase().includes(q)) return true;
+            if (group.deposit?.receiptNo && group.deposit.receiptNo.toLowerCase().includes(q)) return true;
+            if (group.deposit?.paidBy?.name && group.deposit.paidBy.name.toLowerCase().includes(q)) return true;
+            return group.members.some(m =>
+                (m.name && m.name.toLowerCase().includes(q)) ||
+                (m.phone && m.phone.includes(q)) ||
+                (m.roomAllocation?.roomNumber && String(m.roomAllocation.roomNumber).toLowerCase().includes(q))
+            );
+        });
+    }, [checkedInByUniversity, checkInSearch]);
+
     // Statistics for summary badges
     const stats = useMemo(() => {
         const total = tabFilteredList.length;
         const requestedAcc = tabFilteredList.filter(p => p.accommodation === 'Yes').length;
         const mappedCount = tabFilteredList.filter(p => Boolean(p.roomAllocation)).length;
         const pendingCount = tabFilteredList.filter(p => p.accommodation === 'Yes' && !p.roomAllocation).length;
-        return { total, requestedAcc, mappedCount, pendingCount };
-    }, [tabFilteredList]);
+        const checkedInCount = checkedInMembers.length;
+        const checkedInUniCount = checkedInByUniversity.length;
+        return { total, requestedAcc, mappedCount, pendingCount, checkedInCount, checkedInUniCount };
+    }, [tabFilteredList, checkedInMembers, checkedInByUniversity]);
 
     const availableFloors = useMemo(() => {
         const currentBuildingObj = dbBlocks.find(b => b.name === selectedBuilding);
@@ -1194,8 +1243,8 @@ const HostelProvision = () => {
                     gridTemplateColumns: {
                         xs: 'minmax(0, 1fr)',
                         sm: 'repeat(2, minmax(0, 1fr))',
-                        md: 'repeat(2, minmax(0, 1fr))',
-                        lg: 'repeat(4, minmax(0, 1fr))'
+                        md: 'repeat(3, minmax(0, 1fr))',
+                        lg: 'repeat(5, minmax(0, 1fr))'
                     },
                     gap: { xs: 1.5, sm: 2, xl: 2.5 },
                     mb: 3,
@@ -1265,10 +1314,30 @@ const HostelProvision = () => {
                             hoverBorder: '#fde68a',
                             badgeBg: '#fffbeb',
                             badgeColor: '#b45309'
+                        },
+                        {
+                            title: 'Check-In',
+                            count: stats.checkedInCount,
+                            subtitle: `${stats.checkedInUniCount} ${stats.checkedInUniCount === 1 ? 'University' : 'Universities'} • Acc Yes & Paid`,
+                            badge: 'View List',
+                            icon: <CheckCircleIcon sx={{ fontSize: 24, color: '#ffffff' }} />,
+                            bgIcon: <CheckCircleIcon sx={{ fontSize: 84, color: '#0d9488' }} />,
+                            gradient: 'linear-gradient(135deg, #0d9488 0%, #14b8a6 100%)',
+                            shadow: 'rgba(13, 148, 136, 0.22)',
+                            bgGradient: 'linear-gradient(145deg, #ffffff 0%, #f0fdfa 100%)',
+                            borderColor: '#ccfbf1',
+                            hoverBorder: '#5eead4',
+                            badgeBg: '#ccfbf1',
+                            badgeColor: '#0f766e',
+                            onClick: () => {
+                                setCheckInSearch('');
+                                setCheckInDialogOpen(true);
+                            }
                         }
                     ].map((stat, index) => (
                         <AnimatedCard key={index} delay={index * 0.07} style={{ height: '100%', width: '100%', minWidth: 0 }}>
                             <Card
+                                onClick={stat.onClick}
                                 sx={{
                                     position: 'relative',
                                     overflow: 'hidden',
@@ -1277,6 +1346,7 @@ const HostelProvision = () => {
                                     border: `1px solid ${stat.borderColor}`,
                                     boxShadow: '0 2px 12px rgba(15, 23, 42, 0.04)',
                                     transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+                                    cursor: stat.onClick ? 'pointer' : 'default',
                                     height: '100%',
                                     width: '100%',
                                     minWidth: 0,
@@ -4051,6 +4121,160 @@ const HostelProvision = () => {
                                 : `Allot Room ${bulkRoom || ''} to ${bulkSelectedMemberIds.length} ${bulkSelectedMemberIds.length === 1 ? 'Member' : 'Members'}`}
                         </Button>
                     )}
+                </DialogActions>
+            </Dialog>
+
+            {/* Checked-In Participants Dialog (Accommodation: Yes & Caution Deposit: PAID) */}
+            <Dialog
+                open={checkInDialogOpen}
+                onClose={() => setCheckInDialogOpen(false)}
+                maxWidth="lg"
+                fullWidth
+                slotProps={{ paper: { sx: { borderRadius: 3 } } }}
+            >
+                <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', bgcolor: '#f0fdfa', borderBottom: '1px solid #ccfbf1', py: 2, px: 3 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+                        <Box sx={{ width: 40, height: 40, borderRadius: 2, bgcolor: '#0d9488', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <CheckCircleIcon />
+                        </Box>
+                        <Box>
+                            <Typography variant="h6" sx={{ fontWeight: 800, color: '#0f172a', lineHeight: 1.2 }}>
+                                Check-In List ({activeTab})
+                            </Typography>
+                            <Typography variant="caption" sx={{ color: '#0f766e', fontWeight: 600 }}>
+                                Accommodation: Yes & Caution Deposit: PAID • {stats.checkedInCount} {activeTab} across {stats.checkedInUniCount} {stats.checkedInUniCount === 1 ? 'University' : 'Universities'}
+                            </Typography>
+                        </Box>
+                    </Box>
+                    <IconButton size="small" onClick={() => setCheckInDialogOpen(false)}>
+                        <CloseIcon fontSize="small" />
+                    </IconButton>
+                </DialogTitle>
+
+                <DialogContent sx={{ p: { xs: 2, sm: 3 }, bgcolor: '#ffffff' }}>
+                    <TextField
+                        fullWidth
+                        size="small"
+                        placeholder="Search by university, member name, room no, or receipt no..."
+                        value={checkInSearch}
+                        onChange={(e) => setCheckInSearch(e.target.value)}
+                        sx={{ mb: 2.5 }}
+                        slotProps={{
+                            input: {
+                                startAdornment: (
+                                    <InputAdornment position="start">
+                                        <SearchIcon sx={{ color: '#0d9488' }} />
+                                    </InputAdornment>
+                                ),
+                                endAdornment: checkInSearch ? (
+                                    <InputAdornment position="end">
+                                        <IconButton size="small" onClick={() => setCheckInSearch('')}>
+                                            <ClearIcon fontSize="small" />
+                                        </IconButton>
+                                    </InputAdornment>
+                                ) : null
+                            }
+                        }}
+                    />
+
+                    {filteredCheckedInUniversities.length === 0 ? (
+                        <Box sx={{ textAlign: 'center', py: 5, color: '#64748b' }}>
+                            <CheckCircleIcon sx={{ fontSize: 44, color: '#cbd5e1', mb: 1 }} />
+                            <Typography sx={{ fontWeight: 600 }}>
+                                {checkInSearch.trim()
+                                    ? `No checked-in records matching "${checkInSearch}".`
+                                    : `No checked-in ${activeTab.toLowerCase()} with Accommodation "Yes" and Caution Deposit "PAID" yet.`}
+                            </Typography>
+                        </Box>
+                    ) : (
+                        <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 2.5, maxHeight: 460 }}>
+                            <Table stickyHeader size="small">
+                                <TableHead>
+                                    <TableRow>
+                                        <TableCell sx={{ fontWeight: 700, bgcolor: '#f8fafc', width: 55 }}>S.No</TableCell>
+                                        <TableCell sx={{ fontWeight: 700, bgcolor: '#f8fafc' }}>University</TableCell>
+                                        <TableCell sx={{ fontWeight: 700, bgcolor: '#f8fafc' }}>Checked-In {activeTab} (Acc: Yes)</TableCell>
+                                        <TableCell sx={{ fontWeight: 700, bgcolor: '#f8fafc' }}>Caution Deposit</TableCell>
+                                        <TableCell sx={{ fontWeight: 700, bgcolor: '#f8fafc', width: 110 }} align="center">Action</TableCell>
+                                    </TableRow>
+                                </TableHead>
+                                <TableBody>
+                                    {filteredCheckedInUniversities.map((group, idx) => {
+                                        const isMappedUni = mappedByUniversity.some(
+                                            u => u.university.toLowerCase() === group.university.toLowerCase()
+                                        );
+                                        return (
+                                            <TableRow key={group.university} hover>
+                                                <TableCell sx={{ fontWeight: 600, color: '#64748b' }}>{idx + 1}</TableCell>
+                                                <TableCell>
+                                                    <Typography sx={{ fontWeight: 700, color: '#0f172a', fontSize: '0.9rem' }}>
+                                                        {group.university}
+                                                    </Typography>
+                                                    <Chip
+                                                        label={`${group.members.length} ${group.members.length === 1 ? 'Member' : 'Members'}`}
+                                                        size="small"
+                                                        sx={{ mt: 0.5, height: 20, fontSize: '11px', fontWeight: 700, bgcolor: '#ccfbf1', color: '#0f766e' }}
+                                                    />
+                                                </TableCell>
+                                                <TableCell>
+                                                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.6 }}>
+                                                        {group.members.map(m => (
+                                                            <Chip
+                                                                key={m.id}
+                                                                size="small"
+                                                                label={m.roomAllocation?.roomNumber ? `${m.name} (Rm ${m.roomAllocation.roomNumber})` : `${m.name} (Room Pending)`}
+                                                                sx={{
+                                                                    height: 22,
+                                                                    fontSize: '11px',
+                                                                    fontWeight: 600,
+                                                                    bgcolor: m.roomAllocation?.roomNumber ? '#eff6ff' : '#fffbeb',
+                                                                    color: m.roomAllocation?.roomNumber ? '#1d4ed8' : '#b45309',
+                                                                    border: m.roomAllocation?.roomNumber ? '1px solid #bfdbfe' : '1px solid #fde68a'
+                                                                }}
+                                                            />
+                                                        ))}
+                                                    </Box>
+                                                </TableCell>
+                                                <TableCell>
+                                                    <Chip
+                                                        icon={<CheckCircleIcon sx={{ fontSize: '14px !important' }} />}
+                                                        label={`Paid ₹${Number(group.deposit?.amount || 2000).toLocaleString('en-IN')}`}
+                                                        size="small"
+                                                        sx={{ height: 22, fontSize: '11px', fontWeight: 700, bgcolor: '#dcfce7', color: '#166534', mb: 0.4 }}
+                                                    />
+                                                    <Typography variant="caption" sx={{ display: 'block', color: '#475569' }}>
+                                                        {group.deposit?.receiptNo || 'CD-MANUAL'}{group.deposit?.collectedBy ? ` • By: ${group.deposit.collectedBy}` : ''}
+                                                    </Typography>
+                                                </TableCell>
+                                                <TableCell align="center">
+                                                    {isMappedUni ? (
+                                                        <Button
+                                                            size="small"
+                                                            variant="outlined"
+                                                            onClick={() => {
+                                                                setCheckInDialogOpen(false);
+                                                                handleOpenManageUniModal(group.university);
+                                                            }}
+                                                            sx={{ textTransform: 'none', fontWeight: 600, borderRadius: 1.5, fontSize: '12px' }}
+                                                        >
+                                                            Manage
+                                                        </Button>
+                                                    ) : (
+                                                        <Typography variant="caption" sx={{ color: '#94a3b8' }}>Not Mapped</Typography>
+                                                    )}
+                                                </TableCell>
+                                            </TableRow>
+                                        );
+                                    })}
+                                </TableBody>
+                            </Table>
+                        </TableContainer>
+                    )}
+                </DialogContent>
+                <DialogActions sx={{ px: 3, py: 2, borderTop: '1px solid #e2e8f0' }}>
+                    <Button onClick={() => setCheckInDialogOpen(false)} variant="outlined" sx={{ textTransform: 'none', borderRadius: 2 }}>
+                        Close
+                    </Button>
                 </DialogActions>
             </Dialog>
 

@@ -84,12 +84,15 @@ const UserDashboard = () => {
     const ft = dashData?.foodTokens || {};
     const cd = dashData?.cautionDeposit || {};
     const mp = dashData?.mealPayment || {};
+    const isCoachUser = dashData?.userType === 'coach' || user?.role === 'coach';
     const totalPaidAmount = (cd.paid && cd.amount > 0 ? Number(cd.amount) : 0) + (mp.paid && mp.amount > 0 ? Number(mp.amount) : 0);
     const isCautionPaid = Boolean(cd.paid && cd.amount > 0);
-    const isMealWilling = Boolean(mp.foodWilling);
     const isMealPaid = Boolean(mp.paid);
-    const isAllPaid = isCautionPaid && (!isMealWilling || isMealPaid);
-    const isPartiallyPaid = (isCautionPaid || isMealPaid) && !isAllPaid;
+    const isMealWilling = String(mp.foodWilling || '').trim().toLowerCase() === 'yes' || isMealPaid;
+    const isAllPaid = isCoachUser
+        ? (totalPaidAmount > 0 && (isCautionPaid || isMealPaid))
+        : (isCautionPaid && (!isMealWilling || isMealPaid));
+    const isPartiallyPaid = !isCoachUser && (isCautionPaid || isMealPaid) && !isAllPaid;
     const ftTokens = ft.tokens || [];
     const activeFtTokens = ftTokens.filter(t => !t.isExpired && !isMealTokenExpired(t.mealDate, t.mealType) && t.status !== 'CANCELLED');
     const availableFtCount = ft.available !== undefined ? ft.available : activeFtTokens.filter(t => t.status === 'ISSUED').length;
@@ -435,7 +438,7 @@ const UserDashboard = () => {
                                         My Facilities &amp; Payments
                                     </Typography>
                                 </AnimatedText>
-                                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: 3 }}>
+                                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: (isCoachUser && totalPaidAmount <= 0) ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)' }, gap: 3 }}>
 
                                     {/* Accommodation Card */}
                                     <AnimatedCard delay={0.05} style={{ height: '100%', width: '100%' }}>
@@ -545,7 +548,8 @@ const UserDashboard = () => {
                                         </Box>
                                     </AnimatedCard>
 
-                                    {/* Payments Card */}
+                                    {/* Payments Card (for Coaches, display only when paid) */}
+                                    {(!isCoachUser || totalPaidAmount > 0) && (
                                     <AnimatedCard delay={0.19} style={{ height: '100%', width: '100%' }}>
                                         <Box sx={{
                                             p: 2.5,
@@ -608,6 +612,7 @@ const UserDashboard = () => {
                                                     </Typography>
                                                 </Box>
 
+                                                {(!isCoachUser || isCautionPaid) && (
                                                 <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
                                                     <Typography variant="body2" color="#64748b" sx={{ width: '130px', flexShrink: 0 }}>
                                                         Caution Deposit:
@@ -616,7 +621,9 @@ const UserDashboard = () => {
                                                         ₹{Number(cd.amount || 2000).toLocaleString('en-IN')} ({isCautionPaid ? 'Paid' : 'Unpaid'})
                                                     </Typography>
                                                 </Box>
+                                                )}
 
+                                                {(!isCoachUser || isMealPaid) && (
                                                 <Box sx={{ display: 'flex', alignItems: 'center' }}>
                                                     <Typography variant="body2" color="#64748b" sx={{ width: '130px', flexShrink: 0 }}>
                                                         Food Tokens:
@@ -627,6 +634,7 @@ const UserDashboard = () => {
                                                             : 'Not Opted'}
                                                     </Typography>
                                                 </Box>
+                                                )}
                                             </Box>
 
                                             <Button
@@ -649,6 +657,7 @@ const UserDashboard = () => {
                                             </Button>
                                         </Box>
                                     </AnimatedCard>
+                                    )}
                                 </Box>
                             </Box>
                         )}

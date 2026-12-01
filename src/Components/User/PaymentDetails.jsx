@@ -28,9 +28,11 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
     const acc = dashData?.accommodation || {};
     const playerDetails = dashData?.details || {};
 
+    const isCoachUser = dashData?.userType === 'coach' || user?.role === 'coach';
     const isCautionPaid = Boolean(cd.paid && cd.amount > 0);
-    const isMealWilling = Boolean(mp.foodWilling);
     const isMealPaid = Boolean(mp.paid);
+    const isMealWilling = String(mp.foodWilling || '').trim().toLowerCase() === 'yes' || isMealPaid;
+    const isOnlineMealMode = String(mp.mode || '').trim().toLowerCase() === 'online';
     const totalPaidAmount = (isCautionPaid ? Number(cd.amount) : 0) + (isMealPaid ? Number(mp.amount) : 0);
 
     const currentName = String(playerDetails?.name || user?.name || '').trim().toLowerCase();
@@ -189,10 +191,22 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
                 </Box>
             </Card>
 
-            {/* Grid of 2 Detailed Receipt Cards */}
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1fr 1fr' }, gap: 3 }}>
+            {/* Grid of 2 Detailed Receipt Cards (for Coaches, display only paid cards) */}
+            {isCoachUser && !isMealPaid && !isCautionPaid ? (
+                <Card sx={{ borderRadius: 3, border: '1px solid #e2e8f0', p: 4, textAlign: 'center', bgcolor: '#ffffff' }}>
+                    <PaymentsIcon sx={{ fontSize: 48, color: '#94a3b8', mb: 1 }} />
+                    <Typography variant="h6" fontWeight="700" color="#334155">
+                        No Paid Payments Found
+                    </Typography>
+                    <Typography variant="body2" color="#64748b" sx={{ mt: 0.5 }}>
+                        Payment information will appear here once Food Token or Caution Deposit payments are completed.
+                    </Typography>
+                </Card>
+            ) : (
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: (isCoachUser && !(isMealPaid && isCautionPaid)) ? '1fr' : '1fr 1fr' }, gap: 3 }}>
 
                 {/* 1. Food Token Payment Section */}
+                {(!isCoachUser || isMealPaid) && (
                 <Card sx={{
                     borderRadius: 3,
                     border: isMealPaid ? '1px solid #86efac' : (isMealWilling ? '1px solid #fde68a' : '1px solid #e2e8f0'),
@@ -212,12 +226,12 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
                     }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                             <Avatar sx={{
-                                bgcolor: !isMealWilling ? '#94a3b8' : (isMealPaid ? (mp.mode === 'online' ? '#2563eb' : '#059669') : '#d97706'),
+                                bgcolor: !isMealWilling ? '#94a3b8' : (isMealPaid ? (isOnlineMealMode ? '#2563eb' : '#059669') : '#d97706'),
                                 width: 44,
                                 height: 44,
                                 borderRadius: 2
                             }}>
-                                {mp.mode === 'online' ? <CreditCardIcon /> : <FastfoodIcon />}
+                                {isOnlineMealMode ? <CreditCardIcon /> : <FastfoodIcon />}
                             </Avatar>
                             <Box>
                                 <Typography variant="h6" fontWeight="bold" color="#1e293b" sx={{ lineHeight: 1.2 }}>
@@ -226,7 +240,7 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
                                 <Typography variant="caption" color="#64748b">
                                     {!isMealWilling
                                         ? 'Food tokens not opted'
-                                        : mp.mode === 'online' ? 'Online Razorpay Payment' : 'Desk Collection (Cash / Offline)'}
+                                        : isOnlineMealMode ? 'Online Razorpay Payment' : 'Desk Collection (Cash / Offline)'}
                                 </Typography>
                             </Box>
                         </Box>
@@ -268,7 +282,7 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
                                         ₹{Number(mp.amount || 0).toLocaleString('en-IN')}
                                     </Typography>
                                     <Typography variant="subtitle1" fontWeight="700" color="#16a34a">
-                                        Paid ({mp.mode === 'online' ? 'Online' : 'Offline'})
+                                        Paid ({isOnlineMealMode ? 'Online' : 'Offline'})
                                     </Typography>
                                 </Box>
 
@@ -296,15 +310,15 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
                                         <Box>
                                             <Typography variant="caption" color="#64748b" display="block">Payment Mode</Typography>
                                             <Typography variant="body2" fontWeight="600" color="#1e293b">
-                                                {mp.mode === 'online' ? 'Online (Razorpay)' : 'Cash / Desk Collection'}
+                                                {isOnlineMealMode ? 'Online (Razorpay)' : 'Cash / Desk Collection'}
                                             </Typography>
                                         </Box>
                                         <Box>
                                             <Typography variant="caption" color="#64748b" display="block">
-                                                {mp.mode === 'online' ? 'Payment ID' : 'Collected By'}
+                                                {isOnlineMealMode ? 'Payment ID' : 'Collected By'}
                                             </Typography>
                                             <Typography variant="body2" fontWeight="600" color="#1e293b">
-                                                {mp.mode === 'online' ? (mp.paymentId || 'N/A') : (mp.collectedBy || 'Admin Desk')}
+                                                {isOnlineMealMode ? (mp.paymentId || 'N/A') : (mp.collectedBy || 'Admin Desk')}
                                             </Typography>
                                         </Box>
                                         {mp.orderId && (
@@ -407,8 +421,10 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
                         )}
                     </CardContent>
                 </Card>
+                )}
 
                 {/* 2. Caution Deposit Section */}
+                {(!isCoachUser || isCautionPaid) && (
                 <Card sx={{
                     borderRadius: 3,
                     border: isCautionPaid ? '1px solid #86efac' : '1px solid #e2e8f0',
@@ -550,7 +566,7 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
                                     </Typography>
                                 </Box>
 
-                                {(cd.refundStatus !== 'Refunded' && cd.refundStatus !== 'Refund Completed' && isCautionPayer) && (
+                                {(cd.refundStatus !== 'Refunded' && cd.refundStatus !== 'Refund Completed' && (isCautionPayer || isCoachUser)) && (
                                     <Box sx={{ mt: 'auto' }}>
                                         <Button
                                             variant="contained"
@@ -588,8 +604,10 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
                         )}
                     </CardContent>
                 </Card>
+                )}
 
             </Box>
+            )}
         </Box>
     );
 };

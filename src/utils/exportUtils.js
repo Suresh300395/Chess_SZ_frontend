@@ -939,7 +939,7 @@ export const downloadCautionDepositPDF = async (data) => {
         </div>
         <div style="flex: 1; text-align: center;">
           <div style="font-weight: 900; color: #0b3b80; font-size: 15.5px; letter-spacing: 0.3px; text-transform: uppercase; line-height: 1.25;">
-            SOUTH ZONE INTER-UNIVERSITY TOURNAMENT
+            SOUTH ZONE INTER-UNIVERSITY CHESS(MEN) TOURNAMENT
           </div>
           <div style="font-weight: 800; color: #334155; font-size: 12px; letter-spacing: 0.2px; text-transform: uppercase; margin-top: 3px;">
             HOSTEL ACCOMMODATION - ${isCoach ? 'COACH' : 'TEAM'} CAUTION DEPOSIT RECEIPT
@@ -1180,7 +1180,7 @@ export const downloadMealPaymentReceiptPDF = async (data) => {
         </div>
         <div style="flex: 1; text-align: center;">
           <div style="font-weight: 900; color: #0b3b80; font-size: 15.5px; letter-spacing: 0.3px; text-transform: uppercase; line-height: 1.25;">
-            SOUTH ZONE INTER-UNIVERSITY TOURNAMENT
+            SOUTH ZONE INTER-UNIVERSITY CHESS(MEN) TOURNAMENT
           </div>
           <div style="font-weight: 800; color: #059669; font-size: 12px; letter-spacing: 0.2px; text-transform: uppercase; margin-top: 3px;">
             OFFICIAL FOOD TOKEN PAYMENT RECEIPT
@@ -1536,7 +1536,7 @@ export const exportCautionDepositReceiptPDF = (data) => {
               <img src="${window.location.origin}${getAssetUrl('ADITYA LOGO2.png')}" alt="Aditya University" />
             </div>
             <div class="header-text">
-              <h1>SOUTH ZONE INTER-UNIVERSITY TOURNAMENT</h1>
+              <h1>SOUTH ZONE INTER-UNIVERSITY CHESS(MEN) TOURNAMENT</h1>
               <h2>HOSTEL ACCOMMODATION - CAUTION DEPOSIT RECEIPT</h2>
               <p>Aditya University Campus, Surampalem, Kakinada Dist, Andhra Pradesh - 533437</p>
             </div>
