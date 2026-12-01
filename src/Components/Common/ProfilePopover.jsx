@@ -7,16 +7,10 @@ import DashboardIcon from '@mui/icons-material/Dashboard';
 import LogoutIcon from '@mui/icons-material/Logout';
 import InstallAppMenuItem from '../PWA/InstallAppMenuItem';
 import { getCurrentUser, clearAuthSession } from '../../utils/auth';
-import { SOCKET_URL } from '../../utils/api';
+import { resolveAssetUrl } from '../../utils/api';
 import './ProfilePopover.css';
 
-const resolvePhotoUrl = (photoPath) => {
-    if (!photoPath) return null;
-    if (photoPath.startsWith('http://') || photoPath.startsWith('https://') || photoPath.startsWith('data:')) {
-        return photoPath;
-    }
-    return `${SOCKET_URL}${photoPath.startsWith('/') ? '' : '/'}${photoPath}`;
-};
+const resolvePhotoUrl = (photoPath) => resolveAssetUrl(photoPath) || null;
 
 const getDynamicInitials = (user, explicitInitials) => {
     if (explicitInitials) return String(explicitInitials).toUpperCase().slice(0, 2);

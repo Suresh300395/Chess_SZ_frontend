@@ -21,7 +21,7 @@ import ResponsiveLiveBoardIframe from './Common/ResponsiveLiveBoardIframe';
 import BrochureFlipbook from './BrochureFlipbook';
 import { AnimatedCard, AnimatedText } from './animations';
 import io from 'socket.io-client';
-import { committeeAPI, routeMapAPI, liveBoardAPI, SOCKET_URL } from '../utils/api';
+import { committeeAPI, routeMapAPI, liveBoardAPI, SOCKET_URL, resolveAssetUrl } from '../utils/api';
 import { scrollToTabContainer } from '../utils/scrollUtils';
 import { getAssetUrl } from '../utils/assetHelper';
 
@@ -54,11 +54,7 @@ const Home = () => {
         scrollToTabContainer();
     }, [activeTab]);
 
-    const resolveImgUrl = (path) => {
-        if (!path) return '';
-        if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('data:')) return path;
-        return `${SOCKET_URL}${path.startsWith('/') ? '' : '/'}${path}`;
-    };
+    const resolveImgUrl = (path) => resolveAssetUrl(path);
 
     const handleDownloadMap = async (imgUrl, filename = 'campus-route-map') => {
         if (!imgUrl) return;
@@ -206,363 +202,363 @@ const Home = () => {
                 <Box component="section" className="tab-content-section" sx={{ mt: { xs: 2.5, sm: 3.5, md: 0 }, px: { xs: 1.5, sm: 2, md: '96px' }, pb: { xs: 2.5, sm: 3.5, md: 8 } }}>
                     <AnimatedCard key={activeTab} whileInView={true} style={{ width: '100%' }}>
                         <Box className="tab-content-card" sx={{ p: activeTab === 'Brochure' ? { xs: 1.5, sm: 2, md: 3 } : { xs: 2, sm: 3, md: 5 }, bgcolor: 'white', borderRadius: 4, boxShadow: '0px 4px 20px rgba(0,0,0,0.05)', height: 'auto', minHeight: 'auto', overflow: 'hidden' }}>
-                        <Box
-                            sx={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                mb: activeTab === 'Brochure' ? 1.5 : 3,
-                                mt: 0,
-                                width: '100%',
-                            }}
-                        >
                             <Box
-                                component="h2"
-                                className="tab-card-title"
                                 sx={{
-                                    m: 0,
-                                    color: '#0b5299',
-                                    fontSize: { xs: '1.45rem', sm: '1.75rem', md: '2rem' },
-                                    fontWeight: 700
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    mb: activeTab === 'Brochure' ? 1.5 : 3,
+                                    mt: 0,
+                                    width: '100%',
                                 }}
                             >
-                                {activeTab}
-                            </Box>
-                            {activeTab === 'Brochure' && (
-                                <Tooltip title="Full Screen View">
-                                    <Button
-                                        variant="outlined"
-                                        size="small"
-                                        onClick={() => brochureRef.current?.toggleFullscreen()}
-                                        startIcon={<FullscreenIcon />}
-                                        sx={{
-                                            color: '#0b5299',
-                                            borderColor: '#93c5fd',
-                                            borderRadius: '8px',
-                                            textTransform: 'none',
-                                            fontWeight: 600,
-                                            fontSize: { xs: '12px', sm: '13px' },
-                                            px: { xs: 1.5, sm: 2 },
-                                            py: { xs: 0.4, sm: 0.6 },
-                                            bgcolor: '#f8fafc',
-                                            boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-                                            transition: 'all 0.2s ease',
-                                            '&:hover': {
-                                                bgcolor: '#0b5299',
-                                                color: '#ffffff',
-                                                borderColor: '#0b5299',
-                                                boxShadow: '0 4px 12px rgba(11,82,153,0.25)',
-                                            }
-                                        }}
-                                    >
-                                        Full Screen
-                                    </Button>
-                                </Tooltip>
-                            )}
-                        </Box>
-
-                        {/* BROCHURE TAB */}
-                        {activeTab === 'Brochure' && (
-                            <Box sx={{ width: '100%', mt: 0, pt: 0 }}>
-                                <BrochureFlipbook ref={brochureRef} />
-                            </Box>
-                        )}
-
-                        {/* LIVE BOARD TAB */}
-                        {activeTab === 'Live Board' && (() => {
-                            const hasLiveResults = Boolean(liveBoard?.embedUrl && liveBoard.embedUrl.trim());
-                            const hasLiveStream = Boolean(liveBoard?.streamUrl && liveBoard.streamUrl.trim());
-                            const hasAnyLive = hasLiveResults || hasLiveStream;
-                            const currentEmbedUrl = liveBoard?.embedUrl || '';
-                            const currentExternalLink = liveBoard?.externalLink || currentEmbedUrl;
-
-                            return (
-                                <Box>
-                                    {/* Responsive Full-Width Embed Video / Live Board */}
-                                    {hasAnyLive ? (
-                                        <AnimatedCard whileInView={true} delay={0.05} style={{ width: '100%', marginBottom: '32px' }}>
-                                            <ResponsiveLiveBoardIframe
-                                                url={currentEmbedUrl}
-                                                streamUrl={liveBoard?.streamUrl || ''}
-                                                title="South Zone Inter-University Chess Championship - Live Broadcast"
-                                                externalLink={currentExternalLink}
-                                                defaultView={hasLiveResults ? 'results' : 'stream'}
-                                                height={{ xs: '620px', sm: '750px', md: '850px' }}
-                                            />
-                                        </AnimatedCard>
-                                    ) : (
-                                        <Box sx={{ textAlign: 'center', py: 8, px: 2, bgcolor: '#f8fafc', borderRadius: 3, border: '1px dashed #cbd5e1' }}>
-                                            <LiveTvIcon sx={{ fontSize: 52, color: '#94a3b8', mb: 1.5 }} />
-                                            <Typography variant="h6" fontWeight="bold" color="#334155" sx={{ mb: 0.5 }}>
-                                                {liveBoard?.title || 'Live Match Center'}
-                                            </Typography>
-                                            <Typography variant="body2" color="#64748b" sx={{ maxWidth: 500, mx: 'auto', lineHeight: 1.6 }}>
-                                                {liveBoard?.announcement || 'Live chess matches and tournament standings will be updated once the round commences.'}
-                                            </Typography>
-                                        </Box>
-                                    )}
+                                <Box
+                                    component="h2"
+                                    className="tab-card-title"
+                                    sx={{
+                                        m: 0,
+                                        color: '#0b5299',
+                                        fontSize: { xs: '1.45rem', sm: '1.75rem', md: '2rem' },
+                                        fontWeight: 700
+                                    }}
+                                >
+                                    {activeTab}
                                 </Box>
-                            );
-                        })()}
-
-                        {/* ROUTE MAP TAB */}
-                        {activeTab === 'Route Map' && (
-                            <Box>
-                                <Typography variant="h5" fontWeight="bold" sx={{ color: '#0b5299', mb: 1 }}>
-                                    {routeMap?.title || 'Aditya University Campus Route Map'}
-                                </Typography>
-                                {routeMap?.description && (
-                                    <Typography variant="body2" sx={{ color: '#64748b', mb: 3 }}>
-                                        {routeMap.description}
-                                    </Typography>
+                                {activeTab === 'Brochure' && (
+                                    <Tooltip title="Full Screen View">
+                                        <Button
+                                            variant="outlined"
+                                            size="small"
+                                            onClick={() => brochureRef.current?.toggleFullscreen()}
+                                            startIcon={<FullscreenIcon />}
+                                            sx={{
+                                                color: '#0b5299',
+                                                borderColor: '#93c5fd',
+                                                borderRadius: '8px',
+                                                textTransform: 'none',
+                                                fontWeight: 600,
+                                                fontSize: { xs: '12px', sm: '13px' },
+                                                px: { xs: 1.5, sm: 2 },
+                                                py: { xs: 0.4, sm: 0.6 },
+                                                bgcolor: '#f8fafc',
+                                                boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+                                                transition: 'all 0.2s ease',
+                                                '&:hover': {
+                                                    bgcolor: '#0b5299',
+                                                    color: '#ffffff',
+                                                    borderColor: '#0b5299',
+                                                    boxShadow: '0 4px 12px rgba(11,82,153,0.25)',
+                                                }
+                                            }}
+                                        >
+                                            Full Screen
+                                        </Button>
+                                    </Tooltip>
                                 )}
+                            </Box>
 
-                                {(() => {
-                                    const mapImagesList = Array.isArray(routeMap?.mapImages) ? routeMap.mapImages : [];
-                                    const currentMapImg = mapImagesList[selectedMapIndex] || mapImagesList[0] || '';
+                            {/* BROCHURE TAB */}
+                            {activeTab === 'Brochure' && (
+                                <Box sx={{ width: '100%', mt: 0, pt: 0 }}>
+                                    <BrochureFlipbook ref={brochureRef} />
+                                </Box>
+                            )}
 
-                                    if (mapImagesList.length === 0) {
-                                        return (
-                                            <Box sx={{ textAlign: 'center', py: 6, bgcolor: '#f8fafc', borderRadius: 3, border: '1px dashed #cbd5e1', mb: 3 }}>
-                                                <MapIcon sx={{ fontSize: 48, color: '#94a3b8', mb: 1 }} />
-                                                <Typography variant="subtitle1" fontWeight="bold" color="#334155">
-                                                    Route Map Coming Soon
+                            {/* LIVE BOARD TAB */}
+                            {activeTab === 'Live Board' && (() => {
+                                const hasLiveResults = Boolean(liveBoard?.embedUrl && liveBoard.embedUrl.trim());
+                                const hasLiveStream = Boolean(liveBoard?.streamUrl && liveBoard.streamUrl.trim());
+                                const hasAnyLive = hasLiveResults || hasLiveStream;
+                                const currentEmbedUrl = liveBoard?.embedUrl || '';
+                                const currentExternalLink = liveBoard?.externalLink || currentEmbedUrl;
+
+                                return (
+                                    <Box>
+                                        {/* Responsive Full-Width Embed Video / Live Board */}
+                                        {hasAnyLive ? (
+                                            <AnimatedCard whileInView={true} delay={0.05} style={{ width: '100%', marginBottom: '32px' }}>
+                                                <ResponsiveLiveBoardIframe
+                                                    url={currentEmbedUrl}
+                                                    streamUrl={liveBoard?.streamUrl || ''}
+                                                    title="South Zone Inter-University Chess Championship - Live Broadcast"
+                                                    externalLink={currentExternalLink}
+                                                    defaultView={hasLiveResults ? 'results' : 'stream'}
+                                                    height={{ xs: '620px', sm: '750px', md: '850px' }}
+                                                />
+                                            </AnimatedCard>
+                                        ) : (
+                                            <Box sx={{ textAlign: 'center', py: 8, px: 2, bgcolor: '#f8fafc', borderRadius: 3, border: '1px dashed #cbd5e1' }}>
+                                                <LiveTvIcon sx={{ fontSize: 52, color: '#94a3b8', mb: 1.5 }} />
+                                                <Typography variant="h6" fontWeight="bold" color="#334155" sx={{ mb: 0.5 }}>
+                                                    {liveBoard?.title || 'Live Match Center'}
                                                 </Typography>
-                                                <Typography variant="body2" color="#64748b">
-                                                    The campus route map will be uploaded here shortly.
+                                                <Typography variant="body2" color="#64748b" sx={{ maxWidth: 500, mx: 'auto', lineHeight: 1.6 }}>
+                                                    {liveBoard?.announcement || 'Live chess matches and tournament standings will be updated once the round commences.'}
                                                 </Typography>
                                             </Box>
-                                        );
-                                    }
+                                        )}
+                                    </Box>
+                                );
+                            })()}
 
-                                    return (
-                                        <Box sx={{ mb: 4 }}>
-                                            {/* Gallery Grid */}
-                                            <Box
-                                                sx={{
-                                                    display: 'grid',
-                                                    gridTemplateColumns: {
-                                                        xs: '1fr',
-                                                        sm: mapImagesList.length === 1 ? '1fr' : 'repeat(2, 1fr)',
-                                                        md: mapImagesList.length === 1 ? '1fr' : (mapImagesList.length === 2 ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)')
-                                                    },
-                                                    gap: { xs: 2, sm: 2.5, md: 3 },
-                                                    width: '100%',
-                                                    maxWidth: mapImagesList.length === 1 ? '820px' : '100%',
-                                                    mx: 'auto'
-                                                }}
-                                            >
-                                                {mapImagesList.map((img, idx) => (
-                                                    <AnimatedCard
-                                                        key={idx}
-                                                        delay={idx * 0.08}
-                                                        whileInView={true}
-                                                        style={{ width: '100%', height: '100%' }}
-                                                    >
-                                                        <Box
-                                                            onClick={() => {
-                                                                setSelectedMapIndex(idx);
-                                                                setIsMapModalOpen(true);
-                                                            }}
-                                                            sx={{
-                                                                position: 'relative',
-                                                                borderRadius: 2,
-                                                                overflow: 'hidden',
-                                                                bgcolor: 'transparent',
-                                                                border: 'none',
-                                                                boxShadow: 'none',
-                                                                cursor: 'pointer',
-                                                                transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-                                                                height: 'auto',
-                                                                display: 'flex',
-                                                                alignItems: 'center',
-                                                                justifyContent: 'center',
-                                                                p: 0,
-                                                                width: '100%',
-                                                                '&:hover': {
-                                                                    transform: 'translateY(-2px)',
-                                                                    boxShadow: 'none',
-                                                                    '& .gallery-hover-overlay': { opacity: 1 },
-                                                                    '& .gallery-image': { transform: 'scale(1.015)' }
-                                                                }
-                                                            }}
+                            {/* ROUTE MAP TAB */}
+                            {activeTab === 'Route Map' && (
+                                <Box>
+                                    <Typography variant="h5" fontWeight="bold" sx={{ color: '#0b5299', mb: 1 }}>
+                                        {routeMap?.title || 'Aditya University Campus Route Map'}
+                                    </Typography>
+                                    {routeMap?.description && (
+                                        <Typography variant="body2" sx={{ color: '#64748b', mb: 3 }}>
+                                            {routeMap.description}
+                                        </Typography>
+                                    )}
+
+                                    {(() => {
+                                        const mapImagesList = Array.isArray(routeMap?.mapImages) ? routeMap.mapImages : [];
+                                        const currentMapImg = mapImagesList[selectedMapIndex] || mapImagesList[0] || '';
+
+                                        if (mapImagesList.length === 0) {
+                                            return (
+                                                <Box sx={{ textAlign: 'center', py: 6, bgcolor: '#f8fafc', borderRadius: 3, border: '1px dashed #cbd5e1', mb: 3 }}>
+                                                    <MapIcon sx={{ fontSize: 48, color: '#94a3b8', mb: 1 }} />
+                                                    <Typography variant="subtitle1" fontWeight="bold" color="#334155">
+                                                        Route Map Coming Soon
+                                                    </Typography>
+                                                    <Typography variant="body2" color="#64748b">
+                                                        The campus route map will be uploaded here shortly.
+                                                    </Typography>
+                                                </Box>
+                                            );
+                                        }
+
+                                        return (
+                                            <Box sx={{ mb: 4 }}>
+                                                {/* Gallery Grid */}
+                                                <Box
+                                                    sx={{
+                                                        display: 'grid',
+                                                        gridTemplateColumns: {
+                                                            xs: '1fr',
+                                                            sm: mapImagesList.length === 1 ? '1fr' : 'repeat(2, 1fr)',
+                                                            md: mapImagesList.length === 1 ? '1fr' : (mapImagesList.length === 2 ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)')
+                                                        },
+                                                        gap: { xs: 2, sm: 2.5, md: 3 },
+                                                        width: '100%',
+                                                        maxWidth: mapImagesList.length === 1 ? '820px' : '100%',
+                                                        mx: 'auto'
+                                                    }}
+                                                >
+                                                    {mapImagesList.map((img, idx) => (
+                                                        <AnimatedCard
+                                                            key={idx}
+                                                            delay={idx * 0.08}
+                                                            whileInView={true}
+                                                            style={{ width: '100%', height: '100%' }}
                                                         >
-                                                            {/* Top-Left Corner: Download Button */}
-                                                            <Tooltip title="Download Map">
-                                                                <IconButton
-                                                                    size="small"
-                                                                    onClick={(e) => {
-                                                                        e.stopPropagation();
-                                                                        handleDownloadMap(img, `campus-route-map-${idx + 1}`);
-                                                                    }}
-                                                                    sx={{
-                                                                        position: 'absolute',
-                                                                        left: 12,
-                                                                        top: 12,
-                                                                        zIndex: 4,
-                                                                        bgcolor: 'rgba(255, 255, 255, 0.95)',
-                                                                        backdropFilter: 'blur(6px)',
-                                                                        color: '#0b5299',
-                                                                        boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-                                                                        transition: 'all 0.2s ease',
-                                                                        '&:hover': {
-                                                                            bgcolor: '#0b5299',
-                                                                            color: '#ffffff',
-                                                                            transform: 'scale(1.1)'
-                                                                        }
-                                                                    }}
-                                                                >
-                                                                    <DownloadIcon sx={{ fontSize: 20 }} />
-                                                                </IconButton>
-                                                            </Tooltip>
-
-                                                            {/* Top-Right Corner: Map Badge */}
-                                                            {mapImagesList.length > 1 && (
-                                                                <Chip
-                                                                    label={`Map ${idx + 1}`}
-                                                                    size="small"
-                                                                    sx={{
-                                                                        position: 'absolute',
-                                                                        right: 12,
-                                                                        top: 12,
-                                                                        zIndex: 4,
-                                                                        bgcolor: 'rgba(15, 23, 42, 0.78)',
-                                                                        backdropFilter: 'blur(4px)',
-                                                                        color: '#ffffff',
-                                                                        fontWeight: 700,
-                                                                        fontSize: 11,
-                                                                        height: 24
-                                                                    }}
-                                                                />
-                                                            )}
-
-                                                            {/* Gallery Image */}
                                                             <Box
-                                                                component="img"
-                                                                src={resolveImgUrl(img)}
-                                                                alt={`Campus Route Map ${idx + 1}`}
-                                                                className="gallery-image"
-                                                                sx={{
-                                                                    width: '100%',
-                                                                    maxWidth: '100%',
-                                                                    height: 'auto',
-                                                                    maxHeight: { xs: 340, sm: 480, md: 560 },
-                                                                    objectFit: 'contain',
-                                                                    borderRadius: 2,
-                                                                    display: 'block',
-                                                                    transition: 'transform 0.3s ease'
+                                                                onClick={() => {
+                                                                    setSelectedMapIndex(idx);
+                                                                    setIsMapModalOpen(true);
                                                                 }}
-                                                            />
-
-                                                            {/* Hover Overlay Hint */}
-                                                            <Box
-                                                                className="gallery-hover-overlay"
                                                                 sx={{
-                                                                    position: 'absolute',
-                                                                    inset: 0,
-                                                                    bgcolor: 'rgba(11, 82, 153, 0.05)',
+                                                                    position: 'relative',
+                                                                    borderRadius: 2,
+                                                                    overflow: 'hidden',
+                                                                    bgcolor: 'transparent',
+                                                                    border: 'none',
+                                                                    boxShadow: 'none',
+                                                                    cursor: 'pointer',
+                                                                    transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                                                                    height: 'auto',
                                                                     display: 'flex',
                                                                     alignItems: 'center',
                                                                     justifyContent: 'center',
-                                                                    opacity: 0,
-                                                                    transition: 'opacity 0.2s ease',
-                                                                    pointerEvents: 'none',
-                                                                    borderRadius: 2
+                                                                    p: 0,
+                                                                    width: '100%',
+                                                                    '&:hover': {
+                                                                        transform: 'translateY(-2px)',
+                                                                        boxShadow: 'none',
+                                                                        '& .gallery-hover-overlay': { opacity: 1 },
+                                                                        '& .gallery-image': { transform: 'scale(1.015)' }
+                                                                    }
                                                                 }}
                                                             >
+                                                                {/* Top-Left Corner: Download Button */}
+                                                                <Tooltip title="Download Map">
+                                                                    <IconButton
+                                                                        size="small"
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            handleDownloadMap(img, `campus-route-map-${idx + 1}`);
+                                                                        }}
+                                                                        sx={{
+                                                                            position: 'absolute',
+                                                                            left: 12,
+                                                                            top: 12,
+                                                                            zIndex: 4,
+                                                                            bgcolor: 'rgba(255, 255, 255, 0.95)',
+                                                                            backdropFilter: 'blur(6px)',
+                                                                            color: '#0b5299',
+                                                                            boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                                                                            transition: 'all 0.2s ease',
+                                                                            '&:hover': {
+                                                                                bgcolor: '#0b5299',
+                                                                                color: '#ffffff',
+                                                                                transform: 'scale(1.1)'
+                                                                            }
+                                                                        }}
+                                                                    >
+                                                                        <DownloadIcon sx={{ fontSize: 20 }} />
+                                                                    </IconButton>
+                                                                </Tooltip>
+
+                                                                {/* Top-Right Corner: Map Badge */}
+                                                                {mapImagesList.length > 1 && (
+                                                                    <Chip
+                                                                        label={`Map ${idx + 1}`}
+                                                                        size="small"
+                                                                        sx={{
+                                                                            position: 'absolute',
+                                                                            right: 12,
+                                                                            top: 12,
+                                                                            zIndex: 4,
+                                                                            bgcolor: 'rgba(15, 23, 42, 0.78)',
+                                                                            backdropFilter: 'blur(4px)',
+                                                                            color: '#ffffff',
+                                                                            fontWeight: 700,
+                                                                            fontSize: 11,
+                                                                            height: 24
+                                                                        }}
+                                                                    />
+                                                                )}
+
+                                                                {/* Gallery Image */}
                                                                 <Box
+                                                                    component="img"
+                                                                    src={resolveImgUrl(img)}
+                                                                    alt={`Campus Route Map ${idx + 1}`}
+                                                                    className="gallery-image"
                                                                     sx={{
-                                                                        bgcolor: 'rgba(255, 255, 255, 0.95)',
-                                                                        color: '#0b5299',
-                                                                        px: 2,
-                                                                        py: 0.8,
+                                                                        width: '100%',
+                                                                        maxWidth: '100%',
+                                                                        height: 'auto',
+                                                                        maxHeight: { xs: 340, sm: 480, md: 560 },
+                                                                        objectFit: 'contain',
                                                                         borderRadius: 2,
-                                                                        fontWeight: 700,
-                                                                        fontSize: '13px',
+                                                                        display: 'block',
+                                                                        transition: 'transform 0.3s ease'
+                                                                    }}
+                                                                />
+
+                                                                {/* Hover Overlay Hint */}
+                                                                <Box
+                                                                    className="gallery-hover-overlay"
+                                                                    sx={{
+                                                                        position: 'absolute',
+                                                                        inset: 0,
+                                                                        bgcolor: 'rgba(11, 82, 153, 0.05)',
                                                                         display: 'flex',
                                                                         alignItems: 'center',
-                                                                        gap: 0.8,
-                                                                        boxShadow: '0 4px 14px rgba(0,0,0,0.15)'
+                                                                        justifyContent: 'center',
+                                                                        opacity: 0,
+                                                                        transition: 'opacity 0.2s ease',
+                                                                        pointerEvents: 'none',
+                                                                        borderRadius: 2
                                                                     }}
                                                                 >
-                                                                    <ZoomInIcon sx={{ fontSize: 18 }} />
-                                                                    Click to Enlarge
+                                                                    <Box
+                                                                        sx={{
+                                                                            bgcolor: 'rgba(255, 255, 255, 0.95)',
+                                                                            color: '#0b5299',
+                                                                            px: 2,
+                                                                            py: 0.8,
+                                                                            borderRadius: 2,
+                                                                            fontWeight: 700,
+                                                                            fontSize: '13px',
+                                                                            display: 'flex',
+                                                                            alignItems: 'center',
+                                                                            gap: 0.8,
+                                                                            boxShadow: '0 4px 14px rgba(0,0,0,0.15)'
+                                                                        }}
+                                                                    >
+                                                                        <ZoomInIcon sx={{ fontSize: 18 }} />
+                                                                        Click to Enlarge
+                                                                    </Box>
                                                                 </Box>
                                                             </Box>
-                                                        </Box>
-                                                    </AnimatedCard>
-                                                ))}
+                                                        </AnimatedCard>
+                                                    ))}
+                                                </Box>
                                             </Box>
+                                        );
+                                    })()}
+
+                                    {routeMap?.directions && (
+                                        <AnimatedCard whileInView={true} delay={0.12} style={{ width: '100%', marginTop: '24px' }}>
+                                            <Paper sx={{ p: 3, borderRadius: 3, bgcolor: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                                                <Typography variant="subtitle1" fontWeight="bold" sx={{ color: '#0f172a', mb: 1.5 }}>
+                                                    Transit & Travel Directions
+                                                </Typography>
+                                                <Typography variant="body2" sx={{ color: '#334155', whiteSpace: 'pre-line', lineHeight: 1.8 }}>
+                                                    {routeMap.directions}
+                                                </Typography>
+                                            </Paper>
+                                        </AnimatedCard>
+                                    )}
+                                </Box>
+                            )}
+
+                            {/* ORGANIZING COMMITTEE TAB */}
+                            {activeTab === 'Organizing Committee' && (
+                                <Box sx={{ width: '100%', mt: 0 }}>
+                                    {committeeMembers.length > 0 ? (
+                                        <Box sx={{
+                                            display: 'grid',
+                                            gridTemplateColumns: {
+                                                xs: '1fr',
+                                                sm: committeeMembers.length === 1 ? '1fr' : 'repeat(2, 1fr)',
+                                                md: committeeMembers.length <= 2
+                                                    ? (committeeMembers.length === 1 ? '1fr' : 'repeat(2, 1fr)')
+                                                    : 'repeat(auto-fit, minmax(310px, 1fr))',
+                                                lg: committeeMembers.length === 1 ? '1fr'
+                                                    : committeeMembers.length === 2 ? 'repeat(2, 1fr)'
+                                                        : committeeMembers.length === 4 ? 'repeat(2, 1fr)'
+                                                            : 'repeat(3, 1fr)',
+                                                xl: committeeMembers.length === 1 ? '1fr'
+                                                    : committeeMembers.length === 2 ? 'repeat(2, 1fr)'
+                                                        : committeeMembers.length === 4 ? 'repeat(2, 1fr)'
+                                                            : 'repeat(3, 1fr)'
+                                            },
+                                            gap: { xs: 2, sm: 2.5, md: 3 },
+                                            maxWidth: committeeMembers.length === 1
+                                                ? '480px'
+                                                : (committeeMembers.length === 2 || committeeMembers.length === 4 ? '920px' : '100%'),
+                                            mx: 'auto'
+                                        }}>
+                                            {committeeMembers.map((member, index) => (
+                                                <CommitteeCard
+                                                    key={member._id}
+                                                    index={index}
+                                                    member={{
+                                                        name: member.memberName,
+                                                        role: member.designation,
+                                                        position: member.position,
+                                                        image: resolveImgUrl(member.photo),
+                                                        email: member.email,
+                                                        phone: member.phone
+                                                    }}
+                                                />
+                                            ))}
                                         </Box>
-                                    );
-                                })()}
-
-                                {routeMap?.directions && (
-                                    <AnimatedCard whileInView={true} delay={0.12} style={{ width: '100%', marginTop: '24px' }}>
-                                        <Paper sx={{ p: 3, borderRadius: 3, bgcolor: '#f8fafc', border: '1px solid #e2e8f0' }}>
-                                            <Typography variant="subtitle1" fontWeight="bold" sx={{ color: '#0f172a', mb: 1.5 }}>
-                                                Transit & Travel Directions
-                                            </Typography>
-                                            <Typography variant="body2" sx={{ color: '#334155', whiteSpace: 'pre-line', lineHeight: 1.8 }}>
-                                                {routeMap.directions}
-                                            </Typography>
-                                        </Paper>
-                                    </AnimatedCard>
-                                )}
-                            </Box>
-                        )}
-
-                        {/* ORGANIZING COMMITTEE TAB */}
-                        {activeTab === 'Organizing Committee' && (
-                            <Box sx={{ width: '100%', mt: 0 }}>
-                                {committeeMembers.length > 0 ? (
-                                    <Box sx={{
-                                        display: 'grid',
-                                        gridTemplateColumns: {
-                                            xs: '1fr',
-                                            sm: committeeMembers.length === 1 ? '1fr' : 'repeat(2, 1fr)',
-                                            md: committeeMembers.length <= 2
-                                                ? (committeeMembers.length === 1 ? '1fr' : 'repeat(2, 1fr)')
-                                                : 'repeat(auto-fit, minmax(310px, 1fr))',
-                                            lg: committeeMembers.length === 1 ? '1fr'
-                                                : committeeMembers.length === 2 ? 'repeat(2, 1fr)'
-                                                : committeeMembers.length === 4 ? 'repeat(2, 1fr)'
-                                                : 'repeat(3, 1fr)',
-                                            xl: committeeMembers.length === 1 ? '1fr'
-                                                : committeeMembers.length === 2 ? 'repeat(2, 1fr)'
-                                                : committeeMembers.length === 4 ? 'repeat(2, 1fr)'
-                                                : 'repeat(3, 1fr)'
-                                        },
-                                        gap: { xs: 2, sm: 2.5, md: 3 },
-                                        maxWidth: committeeMembers.length === 1
-                                            ? '480px'
-                                            : (committeeMembers.length === 2 || committeeMembers.length === 4 ? '920px' : '100%'),
-                                        mx: 'auto'
-                                    }}>
-                                        {committeeMembers.map((member, index) => (
-                                            <CommitteeCard
-                                                key={member._id}
-                                                index={index}
-                                                member={{
-                                                    name: member.memberName,
-                                                    role: member.designation,
-                                                    position: member.position,
-                                                    image: resolveImgUrl(member.photo),
-                                                    email: member.email,
-                                                    phone: member.phone
-                                                }}
-                                            />
-                                        ))}
-                                    </Box>
-                                ) : (
-                                    <Box component="p" style={{ color: 'rgba(13, 35, 59, 0.7)', fontSize: '14px' }}>
-                                        No committee members found.
-                                    </Box>
-                                )}
-                            </Box>
-                        )}
-                    </Box>
-                </AnimatedCard>
+                                    ) : (
+                                        <Box component="p" style={{ color: 'rgba(13, 35, 59, 0.7)', fontSize: '14px' }}>
+                                            No committee members found.
+                                        </Box>
+                                    )}
+                                </Box>
+                            )}
+                        </Box>
+                    </AnimatedCard>
                 </Box>
             </Box>
 

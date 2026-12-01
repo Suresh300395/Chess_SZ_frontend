@@ -4,6 +4,22 @@ import { getCurrentUser, clearAuthSession, recordActivity } from './auth';
 export const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3003/api';
 export const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://localhost:3003';
 
+// Resolve uploaded backend asset paths (/uploads/...) against SOCKET_URL
+export const resolveAssetUrl = (assetPath) => {
+    if (!assetPath) return '';
+    const trimmed = String(assetPath).trim();
+    if (!trimmed) return '';
+    if (trimmed.startsWith('data:')) return trimmed;
+    const uploadsIdx = trimmed.indexOf('/uploads/');
+    if (uploadsIdx !== -1) {
+        return `${SOCKET_URL}${trimmed.slice(uploadsIdx)}`;
+    }
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+        return trimmed;
+    }
+    return `${SOCKET_URL}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
+};
+
 // Get auth token from current active session
 const getToken = () => {
     try {

@@ -15,7 +15,7 @@ import AddPhotoAlternateIcon from '@mui/icons-material/AddPhotoAlternate';
 import ZoomInIcon from '@mui/icons-material/ZoomIn';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import { toast } from 'sonner';
-import { routeMapAPI, SOCKET_URL } from '../../utils/api';
+import { routeMapAPI, resolveAssetUrl } from '../../utils/api';
 import { AnimatedText, AnimatedCard } from '../animations';
 
 const RouteMapUpload = () => {
@@ -33,11 +33,7 @@ const RouteMapUpload = () => {
 
     const fileInputRef = useRef(null);
 
-    const resolveImgUrl = (path) => {
-        if (!path) return '';
-        if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('data:')) return path;
-        return `${SOCKET_URL}${path.startsWith('/') ? '' : '/'}${path}`;
-    };
+    const resolveImgUrl = (path) => resolveAssetUrl(path);
 
     const fetchRouteMap = async () => {
         try {
@@ -304,405 +300,405 @@ const RouteMapUpload = () => {
             <form onSubmit={handleSaveInfo}>
                 <AnimatedCard delay={0.06}>
                     <Paper sx={{ p: { xs: 2, sm: 3 }, mb: 3, borderRadius: 3, boxShadow: '0 4px 20px rgba(0,0,0,0.06)' }}>
-                    {/* Header bar of images section */}
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 1.5 }}>
-                        <Box>
-                            <Typography variant="h6" fontWeight="bold" sx={{ color: '#0f172a' }}>
-                                Route Map Images ({images.length})
-                            </Typography>
-                            <Typography variant="caption" sx={{ color: '#64748b' }}>
-                                Select 2 or more files at once (or drag and drop them). They will auto-upload and save immediately!
-                            </Typography>
-                        </Box>
+                        {/* Header bar of images section */}
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 1.5 }}>
+                            <Box>
+                                <Typography variant="h6" fontWeight="bold" sx={{ color: '#0f172a' }}>
+                                    Route Map Images ({images.length})
+                                </Typography>
+                                <Typography variant="caption" sx={{ color: '#64748b' }}>
+                                    Select 2 or more files at once (or drag and drop them). They will auto-upload and save immediately!
+                                </Typography>
+                            </Box>
 
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                            <Button
-                                variant="contained"
-                                size="small"
-                                startIcon={saving ? <CircularProgress size={16} color="inherit" /> : <CloudUploadIcon />}
-                                onClick={() => fileInputRef.current?.click()}
-                                disabled={saving}
-                                sx={{
-                                    bgcolor: '#0b5299',
-                                    borderRadius: 2,
-                                    textTransform: 'none',
-                                    fontWeight: 600,
-                                    px: 2,
-                                    '&:hover': { bgcolor: '#083d73' }
-                                }}
-                            >
-                                {saving ? (uploadProgressText || 'Uploading...') : 'Add Map Images'}
-                            </Button>
-                            {images.length > 0 && (
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                                 <Button
-                                    variant="outlined"
+                                    variant="contained"
                                     size="small"
-                                    color="error"
-                                    startIcon={<DeleteIcon />}
-                                    onClick={handleClearAll}
-                                    disabled={saving}
-                                    sx={{ borderRadius: 2, textTransform: 'none' }}
-                                >
-                                    Clear All
-                                </Button>
-                            )}
-                        </Box>
-                    </Box>
-
-                    {/* Hidden multi-file input */}
-                    <input
-                        type="file"
-                        ref={fileInputRef}
-                        accept="image/*"
-                        multiple
-                        style={{ display: 'none' }}
-                        onChange={handleFilesChange}
-                    />
-
-                    {/* Active Uploading Status Banner */}
-                    {saving && uploadProgressText && (
-                        <Box sx={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 1.5,
-                            p: 1.5,
-                            mb: 2,
-                            borderRadius: 2,
-                            bgcolor: '#eff6ff',
-                            border: '1px solid #bfdbfe',
-                            color: '#1d4ed8'
-                        }}>
-                            <CircularProgress size={18} sx={{ color: '#1d4ed8' }} />
-                            <Typography variant="body2" fontWeight={600}>
-                                {uploadProgressText}
-                            </Typography>
-                        </Box>
-                    )}
-
-                    {/* Drag and Drop Zone & Grid */}
-                    <Box
-                        onDragOver={handleDragOver}
-                        onDragLeave={handleDragLeave}
-                        onDrop={handleDrop}
-                        sx={{
-                            borderRadius: 3,
-                            p: isDragging ? 1.5 : 0,
-                            border: isDragging ? '2px dashed #0b5299' : 'none',
-                            bgcolor: isDragging ? 'rgba(11,82,153,0.04)' : 'transparent',
-                            transition: 'all 0.2s ease'
-                        }}
-                    >
-                        {images.length > 0 ? (
-                            <Box
-                                sx={{
-                                    display: 'grid',
-                                    gridTemplateColumns: {
-                                        xs: '1fr',
-                                        sm: 'repeat(2, 1fr)',
-                                        md: 'repeat(3, 1fr)'
-                                    },
-                                    gap: 2.5,
-                                    mt: 1
-                                }}
-                            >
-                                {images.map((item, index) => (
-                                    <Paper
-                                        key={item.id || index}
-                                        sx={{
-                                            p: 1.5,
-                                            borderRadius: 3,
-                                            border: '1.5px solid #e2e8f0',
-                                            bgcolor: '#ffffff',
-                                            boxShadow: '0 4px 14px rgba(0,0,0,0.04)',
-                                            display: 'flex',
-                                            flexDirection: 'column',
-                                            transition: 'all 0.2s ease',
-                                            '&:hover': {
-                                                boxShadow: '0 8px 24px rgba(11,82,153,0.12)',
-                                                borderColor: '#0b5299'
-                                            }
-                                        }}
-                                    >
-                                        {/* Card Header with Badges & Reorder Controls */}
-                                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-                                            <Chip
-                                                label={index === 0 ? 'Map 1 (Primary)' : `Map ${index + 1}`}
-                                                size="small"
-                                                sx={{
-                                                    height: 22,
-                                                    fontSize: 11,
-                                                    fontWeight: 700,
-                                                    bgcolor: index === 0 ? '#eff6ff' : '#f1f5f9',
-                                                    color: index === 0 ? '#1d4ed8' : '#475569',
-                                                    border: index === 0 ? '1px solid #bfdbfe' : '1px solid #e2e8f0'
-                                                }}
-                                            />
-
-                                            <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                                                <Tooltip title="Move Earlier">
-                                                    <span>
-                                                        <IconButton
-                                                            size="small"
-                                                            onClick={() => handleMoveImage(index, -1)}
-                                                            disabled={index === 0 || saving}
-                                                            sx={{ p: 0.5 }}
-                                                        >
-                                                            <ArrowBackIcon sx={{ fontSize: 16 }} />
-                                                        </IconButton>
-                                                    </span>
-                                                </Tooltip>
-                                                <Tooltip title="Move Later">
-                                                    <span>
-                                                        <IconButton
-                                                            size="small"
-                                                            onClick={() => handleMoveImage(index, 1)}
-                                                            disabled={index === images.length - 1 || saving}
-                                                            sx={{ p: 0.5 }}
-                                                        >
-                                                            <ArrowForwardIcon sx={{ fontSize: 16 }} />
-                                                        </IconButton>
-                                                    </span>
-                                                </Tooltip>
-                                                <Tooltip title="Delete Map">
-                                                    <IconButton
-                                                        size="small"
-                                                        color="error"
-                                                        onClick={() => handleRemoveImage(index)}
-                                                        disabled={saving}
-                                                        sx={{ p: 0.5, ml: 0.5 }}
-                                                    >
-                                                        <DeleteIcon sx={{ fontSize: 18 }} />
-                                                    </IconButton>
-                                                </Tooltip>
-                                            </Box>
-                                        </Box>
-
-                                        {/* Image Preview Area */}
-                                        <Box
-                                            onClick={() => setActiveLightboxIndex(index)}
-                                            sx={{
-                                                width: '100%',
-                                                height: 180,
-                                                borderRadius: 2,
-                                                overflow: 'hidden',
-                                                bgcolor: '#f8fafc',
-                                                border: '1px solid #f1f5f9',
-                                                display: 'flex',
-                                                justifyContent: 'center',
-                                                alignItems: 'center',
-                                                cursor: 'pointer',
-                                                position: 'relative',
-                                                '&:hover .zoom-overlay': { opacity: 1 }
-                                            }}
-                                        >
-                                            <Box
-                                                component="img"
-                                                src={item.url}
-                                                alt={`Map ${index + 1}`}
-                                                sx={{
-                                                    maxWidth: '100%',
-                                                    maxHeight: '100%',
-                                                    objectFit: 'contain'
-                                                }}
-                                            />
-                                            <Box
-                                                className="zoom-overlay"
-                                                sx={{
-                                                    position: 'absolute',
-                                                    inset: 0,
-                                                    bgcolor: 'rgba(0,0,0,0.35)',
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'center',
-                                                    opacity: 0,
-                                                    transition: 'opacity 0.2s ease',
-                                                    color: '#ffffff'
-                                                }}
-                                            >
-                                                <ZoomInIcon sx={{ fontSize: 32 }} />
-                                            </Box>
-                                        </Box>
-
-                                        {/* Card Footer Actions */}
-                                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 1.5 }}>
-                                            <Button
-                                                size="small"
-                                                startIcon={<ZoomInIcon />}
-                                                onClick={() => setActiveLightboxIndex(index)}
-                                                sx={{ textTransform: 'none', fontSize: 12, color: '#0b5299', fontWeight: 600 }}
-                                            >
-                                                View Full Size
-                                            </Button>
-                                            <Button
-                                                size="small"
-                                                component="a"
-                                                href={item.url}
-                                                target="_blank"
-                                                rel="noreferrer"
-                                                startIcon={<OpenInNewIcon fontSize="small" />}
-                                                sx={{ textTransform: 'none', fontSize: 12, color: '#64748b' }}
-                                            >
-                                                Open
-                                            </Button>
-                                        </Box>
-                                    </Paper>
-                                ))}
-
-                                {/* Add More Maps Tile with Multi-Drop */}
-                                <Paper
+                                    startIcon={saving ? <CircularProgress size={16} color="inherit" /> : <CloudUploadIcon />}
                                     onClick={() => fileInputRef.current?.click()}
+                                    disabled={saving}
                                     sx={{
-                                        p: 2,
-                                        borderRadius: 3,
-                                        border: '2px dashed #0b5299',
-                                        bgcolor: '#f8fafc',
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        justifyContent: 'center',
-                                        alignItems: 'center',
-                                        cursor: 'pointer',
-                                        minHeight: 240,
-                                        transition: 'all 0.2s ease',
-                                        '&:hover': {
-                                            bgcolor: 'rgba(11,82,153,0.05)',
-                                            transform: 'translateY(-2px)'
-                                        }
+                                        bgcolor: '#0b5299',
+                                        borderRadius: 2,
+                                        textTransform: 'none',
+                                        fontWeight: 600,
+                                        px: 2,
+                                        '&:hover': { bgcolor: '#083d73' }
                                     }}
                                 >
-                                    <Box
-                                        sx={{
-                                            width: 54,
-                                            height: 54,
-                                            borderRadius: '50%',
-                                            bgcolor: '#e2e8f0',
-                                            color: '#0b5299',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            mb: 1.5
-                                        }}
+                                    {saving ? (uploadProgressText || 'Uploading...') : 'Add Map Images'}
+                                </Button>
+                                {images.length > 0 && (
+                                    <Button
+                                        variant="outlined"
+                                        size="small"
+                                        color="error"
+                                        startIcon={<DeleteIcon />}
+                                        onClick={handleClearAll}
+                                        disabled={saving}
+                                        sx={{ borderRadius: 2, textTransform: 'none' }}
                                     >
-                                        <AddPhotoAlternateIcon sx={{ fontSize: 30 }} />
-                                    </Box>
-                                    <Typography variant="subtitle2" fontWeight="bold" sx={{ color: '#0f172a' }}>
-                                        + Add More Maps
-                                    </Typography>
-                                    <Typography variant="caption" sx={{ color: '#64748b', textAlign: 'center', mt: 0.5 }}>
-                                        Select 2 or more files (auto-saves instantly)
-                                    </Typography>
-                                </Paper>
+                                        Clear All
+                                    </Button>
+                                )}
                             </Box>
-                        ) : (
-                            /* Large empty dropzone */
-                            <Box
-                                onClick={() => fileInputRef.current?.click()}
-                                sx={{
-                                    border: '2px dashed #cbd5e1',
-                                    borderRadius: 3,
-                                    p: 5,
-                                    cursor: 'pointer',
-                                    textAlign: 'center',
-                                    bgcolor: '#f8fafc',
-                                    mt: 1,
-                                    transition: 'all 0.2s ease',
-                                    '&:hover': {
-                                        borderColor: '#0b5299',
-                                        bgcolor: 'rgba(11,82,153,0.03)'
-                                    }
-                                }}
-                            >
-                                <Box sx={{
-                                    width: 68,
-                                    height: 68,
-                                    borderRadius: '50%',
-                                    bgcolor: '#e2e8f0',
-                                    color: '#0b5299',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    mx: 'auto',
-                                    mb: 1.5
-                                }}>
-                                    <CloudUploadIcon sx={{ fontSize: 38 }} />
-                                </Box>
-                                <Typography variant="subtitle1" fontWeight="bold" sx={{ color: '#0f172a' }}>
-                                    Click or Drag & Drop multiple Route Map images here
-                                </Typography>
-                                <Typography variant="body2" sx={{ color: '#64748b', mt: 0.5 }}>
-                                    Select 2 or more files at once. All images upload and save automatically!
+                        </Box>
+
+                        {/* Hidden multi-file input */}
+                        <input
+                            type="file"
+                            ref={fileInputRef}
+                            accept="image/*"
+                            multiple
+                            style={{ display: 'none' }}
+                            onChange={handleFilesChange}
+                        />
+
+                        {/* Active Uploading Status Banner */}
+                        {saving && uploadProgressText && (
+                            <Box sx={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 1.5,
+                                p: 1.5,
+                                mb: 2,
+                                borderRadius: 2,
+                                bgcolor: '#eff6ff',
+                                border: '1px solid #bfdbfe',
+                                color: '#1d4ed8'
+                            }}>
+                                <CircularProgress size={18} sx={{ color: '#1d4ed8' }} />
+                                <Typography variant="body2" fontWeight={600}>
+                                    {uploadProgressText}
                                 </Typography>
                             </Box>
                         )}
-                    </Box>
 
-                    <Divider sx={{ my: 4 }} />
-
-                    {/* Route Map Text Information */}
-                    <Typography variant="h6" fontWeight="bold" sx={{ color: '#0f172a', mb: 2 }}>
-                        Route Map Details & Transit Directions
-                    </Typography>
-
-                    <Box sx={{ mb: 2 }}>
-                        <TextField
-                            fullWidth
-                            size="small"
-                            label="Title"
-                            name="title"
-                            value={formData.title}
-                            onChange={handleChange}
-                            required
-                        />
-                    </Box>
-
-                    <Box sx={{ mb: 2 }}>
-                        <TextField
-                            fullWidth
-                            size="small"
-                            label="Short Summary"
-                            name="description"
-                            value={formData.description}
-                            onChange={handleChange}
-                            placeholder="e.g. Directions and travel routes to Aditya University, Surampalem."
-                        />
-                    </Box>
-
-                    <Box sx={{ mb: 3 }}>
-                        <TextField
-                            fullWidth
-                            multiline
-                            rows={4}
-                            label="Travel Directions & Key Transit Info"
-                            name="directions"
-                            value={formData.directions}
-                            onChange={handleChange}
-                            placeholder="Detail nearest stations, airport, highway routes, and bus connectivity..."
-                            helperText="Provide step-by-step directions for visiting teams, players, and officials."
-                        />
-                    </Box>
-
-                    {/* Save Details Button */}
-                    <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-                        <Button
-                            type="submit"
-                            variant="contained"
-                            disabled={saving}
-                            startIcon={saving ? <CircularProgress size={18} color="inherit" /> : <SaveIcon />}
+                        {/* Drag and Drop Zone & Grid */}
+                        <Box
+                            onDragOver={handleDragOver}
+                            onDragLeave={handleDragLeave}
+                            onDrop={handleDrop}
                             sx={{
-                                bgcolor: '#0b5299',
-                                px: 4,
-                                py: 1.2,
-                                borderRadius: 2.5,
-                                fontWeight: 700,
-                                textTransform: 'none',
-                                fontSize: '15px',
-                                boxShadow: '0 4px 14px rgba(11,82,153,0.3)',
-                                '&:hover': { bgcolor: '#083d73' }
+                                borderRadius: 3,
+                                p: isDragging ? 1.5 : 0,
+                                border: isDragging ? '2px dashed #0b5299' : 'none',
+                                bgcolor: isDragging ? 'rgba(11,82,153,0.04)' : 'transparent',
+                                transition: 'all 0.2s ease'
                             }}
                         >
-                            {saving ? 'Saving...' : 'Save Details'}
-                        </Button>
-                    </Box>
-                </Paper>
+                            {images.length > 0 ? (
+                                <Box
+                                    sx={{
+                                        display: 'grid',
+                                        gridTemplateColumns: {
+                                            xs: '1fr',
+                                            sm: 'repeat(2, 1fr)',
+                                            md: 'repeat(3, 1fr)'
+                                        },
+                                        gap: 2.5,
+                                        mt: 1
+                                    }}
+                                >
+                                    {images.map((item, index) => (
+                                        <Paper
+                                            key={item.id || index}
+                                            sx={{
+                                                p: 1.5,
+                                                borderRadius: 3,
+                                                border: '1.5px solid #e2e8f0',
+                                                bgcolor: '#ffffff',
+                                                boxShadow: '0 4px 14px rgba(0,0,0,0.04)',
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                transition: 'all 0.2s ease',
+                                                '&:hover': {
+                                                    boxShadow: '0 8px 24px rgba(11,82,153,0.12)',
+                                                    borderColor: '#0b5299'
+                                                }
+                                            }}
+                                        >
+                                            {/* Card Header with Badges & Reorder Controls */}
+                                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                                                <Chip
+                                                    label={index === 0 ? 'Map 1 (Primary)' : `Map ${index + 1}`}
+                                                    size="small"
+                                                    sx={{
+                                                        height: 22,
+                                                        fontSize: 11,
+                                                        fontWeight: 700,
+                                                        bgcolor: index === 0 ? '#eff6ff' : '#f1f5f9',
+                                                        color: index === 0 ? '#1d4ed8' : '#475569',
+                                                        border: index === 0 ? '1px solid #bfdbfe' : '1px solid #e2e8f0'
+                                                    }}
+                                                />
+
+                                                <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                                                    <Tooltip title="Move Earlier">
+                                                        <span>
+                                                            <IconButton
+                                                                size="small"
+                                                                onClick={() => handleMoveImage(index, -1)}
+                                                                disabled={index === 0 || saving}
+                                                                sx={{ p: 0.5 }}
+                                                            >
+                                                                <ArrowBackIcon sx={{ fontSize: 16 }} />
+                                                            </IconButton>
+                                                        </span>
+                                                    </Tooltip>
+                                                    <Tooltip title="Move Later">
+                                                        <span>
+                                                            <IconButton
+                                                                size="small"
+                                                                onClick={() => handleMoveImage(index, 1)}
+                                                                disabled={index === images.length - 1 || saving}
+                                                                sx={{ p: 0.5 }}
+                                                            >
+                                                                <ArrowForwardIcon sx={{ fontSize: 16 }} />
+                                                            </IconButton>
+                                                        </span>
+                                                    </Tooltip>
+                                                    <Tooltip title="Delete Map">
+                                                        <IconButton
+                                                            size="small"
+                                                            color="error"
+                                                            onClick={() => handleRemoveImage(index)}
+                                                            disabled={saving}
+                                                            sx={{ p: 0.5, ml: 0.5 }}
+                                                        >
+                                                            <DeleteIcon sx={{ fontSize: 18 }} />
+                                                        </IconButton>
+                                                    </Tooltip>
+                                                </Box>
+                                            </Box>
+
+                                            {/* Image Preview Area */}
+                                            <Box
+                                                onClick={() => setActiveLightboxIndex(index)}
+                                                sx={{
+                                                    width: '100%',
+                                                    height: 180,
+                                                    borderRadius: 2,
+                                                    overflow: 'hidden',
+                                                    bgcolor: '#f8fafc',
+                                                    border: '1px solid #f1f5f9',
+                                                    display: 'flex',
+                                                    justifyContent: 'center',
+                                                    alignItems: 'center',
+                                                    cursor: 'pointer',
+                                                    position: 'relative',
+                                                    '&:hover .zoom-overlay': { opacity: 1 }
+                                                }}
+                                            >
+                                                <Box
+                                                    component="img"
+                                                    src={item.url}
+                                                    alt={`Map ${index + 1}`}
+                                                    sx={{
+                                                        maxWidth: '100%',
+                                                        maxHeight: '100%',
+                                                        objectFit: 'contain'
+                                                    }}
+                                                />
+                                                <Box
+                                                    className="zoom-overlay"
+                                                    sx={{
+                                                        position: 'absolute',
+                                                        inset: 0,
+                                                        bgcolor: 'rgba(0,0,0,0.35)',
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                        opacity: 0,
+                                                        transition: 'opacity 0.2s ease',
+                                                        color: '#ffffff'
+                                                    }}
+                                                >
+                                                    <ZoomInIcon sx={{ fontSize: 32 }} />
+                                                </Box>
+                                            </Box>
+
+                                            {/* Card Footer Actions */}
+                                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 1.5 }}>
+                                                <Button
+                                                    size="small"
+                                                    startIcon={<ZoomInIcon />}
+                                                    onClick={() => setActiveLightboxIndex(index)}
+                                                    sx={{ textTransform: 'none', fontSize: 12, color: '#0b5299', fontWeight: 600 }}
+                                                >
+                                                    View Full Size
+                                                </Button>
+                                                <Button
+                                                    size="small"
+                                                    component="a"
+                                                    href={item.url}
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                    startIcon={<OpenInNewIcon fontSize="small" />}
+                                                    sx={{ textTransform: 'none', fontSize: 12, color: '#64748b' }}
+                                                >
+                                                    Open
+                                                </Button>
+                                            </Box>
+                                        </Paper>
+                                    ))}
+
+                                    {/* Add More Maps Tile with Multi-Drop */}
+                                    <Paper
+                                        onClick={() => fileInputRef.current?.click()}
+                                        sx={{
+                                            p: 2,
+                                            borderRadius: 3,
+                                            border: '2px dashed #0b5299',
+                                            bgcolor: '#f8fafc',
+                                            display: 'flex',
+                                            flexDirection: 'column',
+                                            justifyContent: 'center',
+                                            alignItems: 'center',
+                                            cursor: 'pointer',
+                                            minHeight: 240,
+                                            transition: 'all 0.2s ease',
+                                            '&:hover': {
+                                                bgcolor: 'rgba(11,82,153,0.05)',
+                                                transform: 'translateY(-2px)'
+                                            }
+                                        }}
+                                    >
+                                        <Box
+                                            sx={{
+                                                width: 54,
+                                                height: 54,
+                                                borderRadius: '50%',
+                                                bgcolor: '#e2e8f0',
+                                                color: '#0b5299',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                mb: 1.5
+                                            }}
+                                        >
+                                            <AddPhotoAlternateIcon sx={{ fontSize: 30 }} />
+                                        </Box>
+                                        <Typography variant="subtitle2" fontWeight="bold" sx={{ color: '#0f172a' }}>
+                                            + Add More Maps
+                                        </Typography>
+                                        <Typography variant="caption" sx={{ color: '#64748b', textAlign: 'center', mt: 0.5 }}>
+                                            Select 2 or more files (auto-saves instantly)
+                                        </Typography>
+                                    </Paper>
+                                </Box>
+                            ) : (
+                                /* Large empty dropzone */
+                                <Box
+                                    onClick={() => fileInputRef.current?.click()}
+                                    sx={{
+                                        border: '2px dashed #cbd5e1',
+                                        borderRadius: 3,
+                                        p: 5,
+                                        cursor: 'pointer',
+                                        textAlign: 'center',
+                                        bgcolor: '#f8fafc',
+                                        mt: 1,
+                                        transition: 'all 0.2s ease',
+                                        '&:hover': {
+                                            borderColor: '#0b5299',
+                                            bgcolor: 'rgba(11,82,153,0.03)'
+                                        }
+                                    }}
+                                >
+                                    <Box sx={{
+                                        width: 68,
+                                        height: 68,
+                                        borderRadius: '50%',
+                                        bgcolor: '#e2e8f0',
+                                        color: '#0b5299',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        mx: 'auto',
+                                        mb: 1.5
+                                    }}>
+                                        <CloudUploadIcon sx={{ fontSize: 38 }} />
+                                    </Box>
+                                    <Typography variant="subtitle1" fontWeight="bold" sx={{ color: '#0f172a' }}>
+                                        Click or Drag & Drop multiple Route Map images here
+                                    </Typography>
+                                    <Typography variant="body2" sx={{ color: '#64748b', mt: 0.5 }}>
+                                        Select 2 or more files at once. All images upload and save automatically!
+                                    </Typography>
+                                </Box>
+                            )}
+                        </Box>
+
+                        <Divider sx={{ my: 4 }} />
+
+                        {/* Route Map Text Information */}
+                        <Typography variant="h6" fontWeight="bold" sx={{ color: '#0f172a', mb: 2 }}>
+                            Route Map Details & Transit Directions
+                        </Typography>
+
+                        <Box sx={{ mb: 2 }}>
+                            <TextField
+                                fullWidth
+                                size="small"
+                                label="Title"
+                                name="title"
+                                value={formData.title}
+                                onChange={handleChange}
+                                required
+                            />
+                        </Box>
+
+                        <Box sx={{ mb: 2 }}>
+                            <TextField
+                                fullWidth
+                                size="small"
+                                label="Short Summary"
+                                name="description"
+                                value={formData.description}
+                                onChange={handleChange}
+                                placeholder="e.g. Directions and travel routes to Aditya University, Surampalem."
+                            />
+                        </Box>
+
+                        <Box sx={{ mb: 3 }}>
+                            <TextField
+                                fullWidth
+                                multiline
+                                rows={4}
+                                label="Travel Directions & Key Transit Info"
+                                name="directions"
+                                value={formData.directions}
+                                onChange={handleChange}
+                                placeholder="Detail nearest stations, airport, highway routes, and bus connectivity..."
+                                helperText="Provide step-by-step directions for visiting teams, players, and officials."
+                            />
+                        </Box>
+
+                        {/* Save Details Button */}
+                        <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                            <Button
+                                type="submit"
+                                variant="contained"
+                                disabled={saving}
+                                startIcon={saving ? <CircularProgress size={18} color="inherit" /> : <SaveIcon />}
+                                sx={{
+                                    bgcolor: '#0b5299',
+                                    px: 4,
+                                    py: 1.2,
+                                    borderRadius: 2.5,
+                                    fontWeight: 700,
+                                    textTransform: 'none',
+                                    fontSize: '15px',
+                                    boxShadow: '0 4px 14px rgba(11,82,153,0.3)',
+                                    '&:hover': { bgcolor: '#083d73' }
+                                }}
+                            >
+                                {saving ? 'Saving...' : 'Save Details'}
+                            </Button>
+                        </Box>
+                    </Paper>
                 </AnimatedCard>
             </form>
 

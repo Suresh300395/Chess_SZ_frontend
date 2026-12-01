@@ -12,7 +12,7 @@ import GridViewRoundedIcon from '@mui/icons-material/GridViewRounded';
 import TableRowsRoundedIcon from '@mui/icons-material/TableRowsRounded';
 import io from 'socket.io-client';
 import { toast } from 'sonner';
-import { committeeAPI, SOCKET_URL } from '../../utils/api';
+import { committeeAPI, SOCKET_URL, resolveAssetUrl } from '../../utils/api';
 import { AnimatedCard, AnimatedText } from '../animations';
 
 const OrganizingCommitee = () => {
@@ -422,7 +422,7 @@ const OrganizingCommitee = () => {
                                         }}
                                     >
                                         <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
-                                            <Avatar src={member.photo} alt={member.memberName} sx={{ width: 56, height: 56, border: '2px solid #e2e8f0' }} />
+                                            <Avatar src={resolveAssetUrl(member.photo)} alt={member.memberName} sx={{ width: 56, height: 56, border: '2px solid #e2e8f0' }} />
                                             <Box sx={{ minWidth: 0, flex: 1 }}>
                                                 <Typography sx={{ fontWeight: 700, color: '#0f172a', fontSize: '1rem', wordBreak: 'break-word' }}>
                                                     {member.memberName}
@@ -488,7 +488,7 @@ const OrganizingCommitee = () => {
                                         <TableRow key={member._id} sx={{ '&:last-child td, &:last-child th': { border: 0 }, '&:hover': { bgcolor: '#f8fafc' } }}>
                                             <TableCell>{index + 1}</TableCell>
                                             <TableCell>
-                                                <Avatar src={member.photo} alt={member.memberName} />
+                                                <Avatar src={resolveAssetUrl(member.photo)} alt={member.memberName} />
                                             </TableCell>
                                             <TableCell sx={{ fontWeight: 600 }}>{member.memberName}</TableCell>
                                             <TableCell>{member.designation}</TableCell>
@@ -556,7 +556,7 @@ const OrganizingCommitee = () => {
                         {/* Current Photo Preview & Change Photo */}
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 1 }}>
                             <Avatar
-                                src={editFormData.previewPhoto || editFormData.existingPhoto}
+                                src={editFormData.previewPhoto || resolveAssetUrl(editFormData.existingPhoto)}
                                 alt={editFormData.memberName}
                                 sx={{ width: 68, height: 68, border: '2px solid #0b5299', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}
                             />

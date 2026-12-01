@@ -6,7 +6,7 @@ import {
 import { toast } from 'sonner';
 import { useState, useEffect, useRef } from 'react';
 import { io } from 'socket.io-client';
-import { authAPI, SOCKET_URL } from '../../utils/api';
+import { authAPI, SOCKET_URL, resolveAssetUrl } from '../../utils/api';
 import { getAssetUrl } from '../../utils/assetHelper';
 import PersonIcon from '@mui/icons-material/Person';
 import StarIcon from '@mui/icons-material/Star';
@@ -104,13 +104,7 @@ const UserDashboard = () => {
         return formatDateDDMMYYYY(dateStr);
     };
 
-    const resolvePhotoUrl = (photoPath) => {
-        if (!photoPath) return '';
-        if (photoPath.startsWith('http://') || photoPath.startsWith('https://') || photoPath.startsWith('data:')) {
-            return photoPath;
-        }
-        return `${SOCKET_URL}${photoPath.startsWith('/') ? '' : '/'}${photoPath}`;
-    };
+    const resolvePhotoUrl = (photoPath) => resolveAssetUrl(photoPath);
 
     const handleOpenModal = () => {
         setPreviewUrl(resolvePhotoUrl(dashData?.photo || user?.photo) || null);

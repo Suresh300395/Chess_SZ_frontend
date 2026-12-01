@@ -10,16 +10,10 @@ import HomeIcon from '@mui/icons-material/Home';
 import LogoutIcon from '@mui/icons-material/Logout';
 import Authentication from '../Admin/Authentication';
 import { getCurrentUser, clearAuthSession } from '../../utils/auth';
-import { SOCKET_URL } from '../../utils/api';
+import { resolveAssetUrl } from '../../utils/api';
 import { scrollToTabContainer } from '../../utils/scrollUtils';
 
-const resolvePhotoUrl = (photoPath) => {
-    if (!photoPath) return null;
-    if (photoPath.startsWith('http://') || photoPath.startsWith('https://') || photoPath.startsWith('data:')) {
-        return photoPath;
-    }
-    return `${SOCKET_URL}${photoPath.startsWith('/') ? '' : '/'}${photoPath}`;
-};
+const resolvePhotoUrl = (photoPath) => resolveAssetUrl(photoPath) || null;
 
 // 3-squares Board Icon matching the design
 const LiveBoardIcon = ({ size = 20, color = 'currentColor' }) => (
