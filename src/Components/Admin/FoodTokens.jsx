@@ -751,13 +751,26 @@ const FoodTokens = () => {
         });
     };
 
-    // Issue Token for a specific meal and date
-    const handleIssue = async (mealType, targetDate) => {
+    const isCouponIssuedForPerson = useCallback((person, mealDate, mealType) => {
+        if (!person || !mealDate || !mealType) return false;
+        const isToday = mealDate === getTodayDateString();
+        return Boolean(
+            person.tokensByDate?.[mealDate]?.[mealType] ||
+            (isToday && person.tokensToday?.[mealType])
+        );
+    }, []);
+
+    const isCouponPaidForPerson = useCallback((person, mealDate, mealType) => {
+        if (!person || !mealDate || !mealType) return false;
+        const key = `${mealDate}_${mealType}`;
+        const paidKeySet = new Set(Array.isArray(person.paidMealKeys) ? person.paidMealKeys : []);
+        if (paidKeySet.has(key)) return true;
+        const isFullPaid = String(person.mealPaymentStatus || '').trim().toLowerCase() === 'paid';
+        return isFullPaid && isMealOptedForPerson(person, mealDate, mealType);
+    }, []);
+
+    const executeSingleIssue = async (mealType, targetDate) => {
         if (!selectedPerson) return;
-        if (selectedPerson.hasDepartureDate === false || !selectedPerson.departureDate) {
-            toast.error(`Cannot issue token: ${selectedPerson.name} has no departure date. Please add departure details below.`);
-            return;
-        }
         const dateToUse = targetDate || getTodayDateString();
         const key = `${dateToUse}_${mealType}`;
         setIssuingKey(key);
@@ -776,7 +789,7 @@ const FoodTokens = () => {
                 // Auto trigger thermal print
                 try {
                     await printFoodToken(data.printPayload);
-                } catch (printErr) {
+                } catch {
                     toast.warning('Token issued successfully, but print dialog failed. Use Reprint.');
                 }
                 const newToken = data.token;
@@ -806,7 +819,9 @@ const FoodTokens = () => {
                 if (data.printPayload) {
                     try {
                         await printFoodToken(data.printPayload);
-                    } catch (e) { }
+                    } catch {
+                        // ignore print dialog cancel
+                    }
                 }
                 if (data.existingToken) {
                     const exToken = data.existingToken;
@@ -840,13 +855,49 @@ const FoodTokens = () => {
         }
     };
 
-    // Bulk Issue All Remaining Meals for a Single Person on a specific Date
-    const handleIssueDay = async (targetDate) => {
+    // Issue Token for a specific meal and date (checks if already issued or paid first)
+    const handleIssue = async (mealType, targetDate) => {
         if (!selectedPerson) return;
         if (selectedPerson.hasDepartureDate === false || !selectedPerson.departureDate) {
-            toast.error(`Cannot issue tokens: ${selectedPerson.name} has no departure date. Please add departure details below.`);
+            toast.error(`Cannot issue token: ${selectedPerson.name} has no departure date. Please add departure details below.`);
             return;
         }
+        const dateToUse = targetDate || getTodayDateString();
+        const alreadyIssued = isCouponIssuedForPerson(selectedPerson, dateToUse, mealType);
+        const alreadyPaid = isCouponPaidForPerson(selectedPerson, dateToUse, mealType);
+        const unitPrice = getMealCouponPrice(mealType);
+
+        if (!alreadyIssued && !alreadyPaid && unitPrice > 0) {
+            const mLower = String(mealType || '').toLowerCase();
+            setPaymentModal({
+                open: true,
+                step: 'select',
+                totalAmount: unitPrice,
+                optedPlayersCount: 1,
+                targetPeople: [{
+                    ...selectedPerson,
+                    selectedPayAmount: unitPrice,
+                    selectedMealPlanForPayment: [{
+                        date: dateToUse,
+                        breakfast: mLower === 'breakfast',
+                        lunch: mLower === 'lunch',
+                        dinner: mLower === 'dinner'
+                    }]
+                }],
+                selectionsByPerson: {
+                    [String(selectedPerson.personRef)]: [{ mealDate: dateToUse, mealType }]
+                },
+                dialogSource: 'single',
+                singleTarget: { mealType, targetDate: dateToUse }
+            });
+            return;
+        }
+
+        await executeSingleIssue(mealType, dateToUse);
+    };
+
+    const executeIssueDay = async (targetDate) => {
+        if (!selectedPerson) return;
         setIssuingDayDate(targetDate);
         try {
             const payload = {
@@ -858,7 +909,7 @@ const FoodTokens = () => {
             const data = await res.json();
 
             if (res.ok) {
-                toast.success(data.message || `All 4 tokens for ${targetDate} ready! Printing...`);
+                toast.success(data.message || `All tokens for ${targetDate} ready! Printing...`);
                 if (data.printPayloads && data.printPayloads.length > 0) {
                     toast.info(`Sending ${data.printPayloads.length} tokens to printer...`);
                     await printMultipleFoodTokens(data.printPayloads);
@@ -891,11 +942,41 @@ const FoodTokens = () => {
             } else {
                 toast.error(data.message || 'Failed to issue day tokens');
             }
-        } catch (err) {
+        } catch {
             toast.error('Failed to issue day tokens');
         } finally {
             setIssuingDayDate(null);
         }
+    };
+
+    // Bulk Issue All Remaining Meals for a Single Person on a specific Date (checks if unissued meals are paid)
+    const handleIssueDay = async (targetDate) => {
+        if (!selectedPerson) return;
+        if (selectedPerson.hasDepartureDate === false || !selectedPerson.departureDate) {
+            toast.error(`Cannot issue tokens: ${selectedPerson.name} has no departure date. Please add departure details below.`);
+            return;
+        }
+        const dayMealsMap = {};
+        MEAL_TYPES.forEach(m => {
+            if (isMealOptedForPerson(selectedPerson, targetDate, m) || isCouponIssuedForPerson(selectedPerson, targetDate, m)) {
+                dayMealsMap[`${targetDate}_${m}`] = true;
+            }
+        });
+        const pendingInfo = computeSelectedPendingPayment([selectedPerson], dayMealsMap);
+        if (pendingInfo.hasPending) {
+            setPaymentModal({
+                open: true,
+                step: 'select',
+                totalAmount: pendingInfo.totalAmount,
+                optedPlayersCount: 1,
+                targetPeople: pendingInfo.pendingPeople,
+                selectionsByPerson: pendingInfo.selectionsByPerson,
+                dialogSource: 'day',
+                dayTargetDate: targetDate
+            });
+            return;
+        }
+        await executeIssueDay(targetDate);
     };
 
     // Reprint Token
@@ -1235,10 +1316,6 @@ const FoodTokens = () => {
         let totalAmount = 0;
 
         dialogPeople.forEach(p => {
-            const isFullPaid = String(p.mealPaymentStatus || '').trim().toLowerCase() === 'paid';
-            if (isFullPaid) return;
-
-            const paidKeySet = new Set(Array.isArray(p.paidMealKeys) ? p.paidMealKeys : []);
             const stayDates = generateDateRange(p.arrivalDate, p.departureDate);
             const stayDateSet = stayDates.length > 0 ? new Set(stayDates) : null;
 
@@ -1247,8 +1324,10 @@ const FoodTokens = () => {
 
             checkedItems.forEach(({ key, mealDate, mealType }) => {
                 if (stayDateSet && !stayDateSet.has(mealDate)) return;
-                const alreadyIssued = Boolean(p.tokensByDate?.[mealDate]?.[mealType]);
-                if (paidKeySet.has(key) || alreadyIssued) return;
+                // 1. If token is already issued, never ask for money to reprint
+                if (isCouponIssuedForPerson(p, mealDate, mealType)) return;
+                // 2. If token is not issued yet, check if payment is already done for this coupon
+                if (isCouponPaidForPerson(p, mealDate, mealType)) return;
 
                 const price = getMealCouponPrice(mealType);
                 if (price <= 0) return;
@@ -1286,7 +1365,7 @@ const FoodTokens = () => {
             pendingPeople,
             selectionsByPerson
         };
-    }, []);
+    }, [isCouponIssuedForPerson, isCouponPaidForPerson]);
 
     // Check if any participants in bulk modal have pending payment for currently selected coupons
     const bulkPendingPaymentInfo = useMemo(
@@ -1294,10 +1373,22 @@ const FoodTokens = () => {
         [computeSelectedPendingPayment, bulkDialogPeople, bulkDialogMeals]
     );
 
-    // Check if team/single selected participant has pending payment for currently selected coupons
+    // Check if team/single selected participant(s) have pending payment for currently selected coupons
+    const teamDialogPeople = useMemo(() => {
+        if (!selectedPerson) return [];
+        if (!selectedPerson.registrationId) return [selectedPerson];
+        const sameTeamEligible = peopleList.filter(
+            p =>
+                String(p.registrationId) === String(selectedPerson.registrationId) &&
+                p.hasDepartureDate !== false &&
+                Boolean(p.departureDate)
+        );
+        return sameTeamEligible.length > 0 ? sameTeamEligible : [selectedPerson];
+    }, [peopleList, selectedPerson]);
+
     const teamPendingPaymentInfo = useMemo(
-        () => computeSelectedPendingPayment(selectedPerson ? [selectedPerson] : [], selectedTeamMeals),
-        [computeSelectedPendingPayment, selectedPerson, selectedTeamMeals]
+        () => computeSelectedPendingPayment(teamDialogPeople, selectedTeamMeals),
+        [computeSelectedPendingPayment, teamDialogPeople, selectedTeamMeals]
     );
 
     // Action button handlers: if payment is pending, prompt payment modal; otherwise issue & print
@@ -1356,6 +1447,7 @@ const FoodTokens = () => {
                     ...p,
                     mealPaymentMode: serverPatch.mealPaymentMode || mode,
                     mealPaymentStatus: serverPatch.mealPaymentStatus || 'Paid',
+                    mealTotalAmount: serverPatch.mealTotalAmount ?? p.mealTotalAmount,
                     mealPaidAmount: serverPatch.mealPaidAmount ?? p.mealPaidAmount,
                     paidMealKeys: Array.isArray(serverPatch.paidMealKeys) ? serverPatch.paidMealKeys : p.paidMealKeys
                 };
@@ -1367,8 +1459,21 @@ const FoodTokens = () => {
         setBulkDialogPeople(prev => prev.map(patchPayment));
     };
 
+    const dispatchPostPaymentIssue = async () => {
+        const { dialogSource, singleTarget, dayTargetDate } = paymentModal;
+        if (dialogSource === 'bulk') {
+            await handleConfirmMultiBulkIssue();
+        } else if (dialogSource === 'single' && singleTarget) {
+            await executeSingleIssue(singleTarget.mealType, singleTarget.targetDate);
+        } else if (dialogSource === 'day' && dayTargetDate) {
+            await executeIssueDay(dayTargetDate);
+        } else {
+            await handleConfirmTeamIssue();
+        }
+    };
+
     const handleConfirmOfflineAndIssue = async () => {
-        const { targetPeople, selectionsByPerson, dialogSource } = paymentModal;
+        const { targetPeople, selectionsByPerson } = paymentModal;
         if (!targetPeople || targetPeople.length === 0) return;
 
         setSubmittingPayment(true);
@@ -1385,12 +1490,7 @@ const FoodTokens = () => {
                 toast.success(data.message || 'Offline payment confirmed successfully!');
                 applyUpdatedPaymentState(personRefs, 'Offline', data.updatedPeople);
                 setPaymentModal(prev => ({ ...prev, open: false }));
-
-                if (dialogSource === 'bulk') {
-                    await handleConfirmMultiBulkIssue();
-                } else {
-                    await handleConfirmTeamIssue();
-                }
+                await dispatchPostPaymentIssue();
             } else {
                 toast.error(data.message || 'Failed to confirm offline payment');
             }
@@ -1402,7 +1502,7 @@ const FoodTokens = () => {
     };
 
     const handleOnlinePayAndIssue = async () => {
-        const { targetPeople, selectionsByPerson, dialogSource } = paymentModal;
+        const { targetPeople, selectionsByPerson } = paymentModal;
         if (!targetPeople || targetPeople.length === 0) return;
 
         setOnlinePaying(true);
@@ -1444,12 +1544,7 @@ const FoodTokens = () => {
                 toast.success(data.message || 'Online payment verified & confirmed!');
                 applyUpdatedPaymentState(personRefs, 'Online', data.updatedPeople);
                 setPaymentModal(prev => ({ ...prev, open: false }));
-
-                if (dialogSource === 'bulk') {
-                    await handleConfirmMultiBulkIssue();
-                } else {
-                    await handleConfirmTeamIssue();
-                }
+                await dispatchPostPaymentIssue();
             } else {
                 toast.error(data.message || 'Online payment confirmation failed on server.');
             }
@@ -1655,7 +1750,7 @@ const FoodTokens = () => {
                                 <Typography sx={{ fontWeight: 700, color: '#0b5299', fontSize: '16px' }}>
                                     Food-Opted Participants (University-wise)
                                 </Typography>
-                                <Stack direction="row" spacing={1} alignItems="center">
+                                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                                     <Chip
                                         size="small"
                                         icon={<GroupsIcon sx={{ fontSize: '15px !important' }} />}
@@ -1830,7 +1925,7 @@ const FoodTokens = () => {
                                                     )}
                                                 </Box>
 
-                                                <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
+                                                <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                                                     {selectedPeopleRefs.length > 0 && (
                                                         <Button
                                                             variant="contained"
@@ -3908,7 +4003,7 @@ const FoodTokens = () => {
                             }
                         />
 
-                        <Stack direction="row" spacing={1} alignItems="center">
+                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                             <Button
                                 size="small"
                                 variant="outlined"
@@ -4028,6 +4123,7 @@ const FoodTokens = () => {
                                             const key = `${date}_${meal}`;
                                             const isChecked = !!selectedTeamMeals[key];
                                             const isOpted = isMealOptedForPerson(selectedPerson, date, meal);
+                                            const allIssuedForSelection = Boolean(selectedPerson) && isCouponIssuedForPerson(selectedPerson, date, meal);
 
                                             return (
                                                 <Box
@@ -4071,10 +4167,23 @@ const FoodTokens = () => {
                                                             <Typography sx={{ fontSize: '13px', fontWeight: 600, color: '#1e293b' }}>
                                                                 {meal}
                                                             </Typography>
-                                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25 }}>
+                                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25, flexWrap: 'wrap' }}>
                                                                 <Typography sx={{ fontSize: '11px', color: isOpted ? '#64748b' : '#94a3b8' }}>
                                                                     Coupon • ₹{getMealCouponPrice(meal)}
                                                                 </Typography>
+                                                                {allIssuedForSelection && (
+                                                                    <Chip
+                                                                        size="small"
+                                                                        label="Issued"
+                                                                        sx={{
+                                                                            height: 16,
+                                                                            fontSize: '9.5px',
+                                                                            fontWeight: 700,
+                                                                            bgcolor: '#dcfce7',
+                                                                            color: '#15803d'
+                                                                        }}
+                                                                    />
+                                                                )}
                                                                 {!isOpted && (
                                                                     <Chip
                                                                         size="small"
@@ -4312,7 +4421,7 @@ const FoodTokens = () => {
                             }
                         />
 
-                        <Stack direction="row" spacing={1} alignItems="center">
+                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                             <Button
                                 size="small"
                                 variant="outlined"
@@ -4450,6 +4559,7 @@ const FoodTokens = () => {
                                             const key = `${date}_${meal}`;
                                             const isChecked = !!bulkDialogMeals[key];
                                             const isOpted = bulkDialogPeople.some(p => isMealOptedForPerson(p, date, meal));
+                                            const allIssuedForSelection = bulkDialogPeople.length > 0 && bulkDialogPeople.every(p => isCouponIssuedForPerson(p, date, meal));
 
                                             return (
                                                 <Box
@@ -4493,10 +4603,23 @@ const FoodTokens = () => {
                                                             <Typography sx={{ fontSize: '13px', fontWeight: 600, color: '#1e293b' }}>
                                                                 {meal}
                                                             </Typography>
-                                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25 }}>
+                                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25, flexWrap: 'wrap' }}>
                                                                 <Typography sx={{ fontSize: '11px', color: isOpted ? '#64748b' : '#94a3b8' }}>
                                                                     Coupon • ₹{getMealCouponPrice(meal)}
                                                                 </Typography>
+                                                                {allIssuedForSelection && (
+                                                                    <Chip
+                                                                        size="small"
+                                                                        label="Issued"
+                                                                        sx={{
+                                                                            height: 16,
+                                                                            fontSize: '9.5px',
+                                                                            fontWeight: 700,
+                                                                            bgcolor: '#dcfce7',
+                                                                            color: '#15803d'
+                                                                        }}
+                                                                    />
+                                                                )}
                                                                 {!isOpted && (
                                                                     <Chip
                                                                         size="small"
