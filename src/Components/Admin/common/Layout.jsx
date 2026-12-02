@@ -17,7 +17,7 @@ const Layout = ({ children }) => {
                 minWidth: 0,
                 width: '100%',
                 maxWidth: '100%',
-                overflowX: 'hidden'
+                overflowX: 'clip'
             }}
         >
             {/* Standard wrapper for all admin modules ensuring responsive space between parent element and content */}

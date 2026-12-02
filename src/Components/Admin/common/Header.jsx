@@ -12,7 +12,9 @@ const Header = () => {
             bgcolor: '#ffffff',
             px: { xs: 2, sm: 3 },
             py: 1.25,
-            zIndex: 10,
+            position: { xs: 'sticky', lg: 'static' },
+            top: 0,
+            zIndex: 1100,
             borderBottom: 'none'
         }}>
             {/* Left: Mobile/Tablet Branding */}

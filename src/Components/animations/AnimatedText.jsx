@@ -17,8 +17,8 @@ export const AnimatedText = forwardRef(({
     as = 'div',
     whileInView = true,
     once = true,
-    amount = 0.1,
-    margin = '0px 0px -30px 0px',
+    amount = 'some',
+    margin = '0px',
     disabled = false,
     overflowClip = false,
     ...rest

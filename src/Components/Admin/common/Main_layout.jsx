@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Box, Typography, Paper } from '@mui/material';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import BlockIcon from '@mui/icons-material/Block';
@@ -48,7 +48,19 @@ const Main_layout = () => {
         };
     }, []);
 
-    const menus = getMenusByRole(user?.role, user?.allowedModules);
+    const menus = useMemo(
+        () => getMenusByRole(user?.role, user?.allowedModules),
+        [user?.role, user?.allowedModules]
+    );
+    const scrollContainerRef = useRef(null);
+
+    // Reset scroll position on route change so mobile & desktop pages never get stuck mid-scroll
+    useEffect(() => {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        if (scrollContainerRef.current) {
+            scrollContainerRef.current.scrollTop = 0;
+        }
+    }, [location.pathname]);
 
     // Route guard for sub-admins with mapped modules
     useEffect(() => {
@@ -64,24 +76,44 @@ const Main_layout = () => {
     const hasNoModules = user?.role === 'admin' && Array.isArray(user?.allowedModules) && user?.allowedModules.length === 0;
 
     return (
-        <Box sx={{ display: 'flex', height: '100vh', overflow: 'hidden', backgroundColor: '#FAF6F3' }}>
+        <Box
+            sx={{
+                display: 'flex',
+                minHeight: { xs: '100dvh', lg: '100vh' },
+                height: { xs: 'auto', lg: '100vh' },
+                overflow: { xs: 'visible', lg: 'hidden' },
+                backgroundColor: '#FAF6F3'
+            }}
+        >
             {/* Desktop Permanent Sidebar - Hidden on mobile (< lg) */}
             <Box sx={{ display: { xs: 'none', lg: 'block' }, flexShrink: 0, height: '100vh' }}>
                 <Sidebar />
             </Box>
 
             {/* Main Content Area */}
-            <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100vh', minWidth: 0, overflow: 'hidden' }}>
+            <Box
+                sx={{
+                    flex: 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    minHeight: { xs: '100dvh', lg: '100vh' },
+                    height: { xs: 'auto', lg: '100vh' },
+                    minWidth: 0,
+                    overflow: { xs: 'visible', lg: 'hidden' }
+                }}
+            >
                 <Header title="Dashboard Overview" />
                 
                 {/* Scrollable Content Area with bottom clearance for MobileBottomBar on mobile */}
                 <Box
+                    ref={scrollContainerRef}
                     sx={{
                         flex: 1,
-                        overflowY: 'auto',
-                        overflowX: 'hidden',
+                        overflowY: { xs: 'visible', lg: 'auto' },
+                        overflowX: { xs: 'clip', lg: 'hidden' },
+                        WebkitOverflowScrolling: 'touch',
                         p: { xs: 1, sm: 1.5, md: 2 },
-                        pb: { xs: '90px', lg: 2 },
+                        pb: { xs: '116px', lg: 2 },
                         minWidth: 0,
                         display: 'flex',
                         flexDirection: 'column'

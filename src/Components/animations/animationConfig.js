@@ -72,8 +72,8 @@ export const ANIMATION_CONFIG = {
     // Viewport Observation Options for scroll-triggered entrance
     viewport: {
         once: true,
-        amount: 0.08,
-        margin: '0px 0px -40px 0px',
+        amount: 'some',
+        margin: '0px',
     },
 
     // Reduced Motion Fallback

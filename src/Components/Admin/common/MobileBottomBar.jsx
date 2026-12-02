@@ -29,77 +29,87 @@ const MobileBottomBar = () => {
 
     const menus = getMenusByRole(user.role, user.allowedModules);
 
-    // Modules placed outside on the bottom bar: Home, Accommodation, QR Scanner, Food Tokens
-    const bottomBarPaths = [
-        '/admin/dashboard',
-        '/admin/hostel-provision',
-        '/admin/qr-scanner',
-        '/admin/food-tokens'
-    ];
-    // Remaining modules are placed inside the 'More' (All Modules) drawer
-    const drawerMenus = menus.filter(item => !bottomBarPaths.includes(item.path));
-
     const [modulesSheetOpen, setModulesSheetOpen] = useState(false);
 
     const currentPath = location.pathname;
 
-    const isHomeActive = currentPath === '/admin/dashboard' || currentPath === '/admin' || currentPath === '/admin/';
-    const isAccommodationActive = currentPath === '/admin/hostel-provision';
-    const isQRScannerActive = currentPath === '/admin/qr-scanner';
-    const isFoodTokensActive = currentPath === '/admin/food-tokens';
-    const isOtherModuleActive = !isHomeActive && !isAccommodationActive && !isQRScannerActive && !isFoodTokensActive;
+    if (!Array.isArray(menus) || menus.length === 0) {
+        return null;
+    }
+
+    const isMenuPathActive = (path) => {
+        if (!path) return false;
+        if (path === '/admin/dashboard') {
+            return currentPath === '/admin/dashboard' || currentPath === '/admin' || currentPath === '/admin/';
+        }
+        return currentPath === path;
+    };
+
+    const getNavIconConfig = (menuItem) => {
+        switch (menuItem.path) {
+            case '/admin/dashboard':
+                return { IconComp: HomeRoundedIcon };
+            case '/admin/hostel-provision':
+                return { IconComp: HotelOutlinedIcon };
+            case '/admin/qr-scanner':
+                return { IconComp: QrCodeScannerRoundedIcon };
+            case '/admin/food-tokens':
+                return { IconComp: RestaurantRoundedIcon };
+            default:
+                return { iconElement: menuItem.icon };
+        }
+    };
 
     const handleNavigate = (path) => {
         setModulesSheetOpen(false);
         navigate(path);
     };
 
-    // User-requested menu order: Home, Accommodation, QR Scanner, Food Tokens, More
-    const allPotentialNavItems = [
-        {
-            id: 'home',
-            label: 'Home',
-            path: '/admin/dashboard',
-            icon: HomeRoundedIcon,
-            isActive: isHomeActive,
-            onClick: () => handleNavigate('/admin/dashboard')
-        },
-        {
-            id: 'accommodation',
-            label: 'Accommodation',
-            path: '/admin/hostel-provision',
-            icon: HotelOutlinedIcon,
-            isActive: isAccommodationActive,
-            onClick: () => handleNavigate('/admin/hostel-provision')
-        },
-        {
-            id: 'qr-scanner',
-            label: 'QR Scanner',
-            path: '/admin/qr-scanner',
-            icon: QrCodeScannerRoundedIcon,
-            isActive: isQRScannerActive,
-            onClick: () => handleNavigate('/admin/qr-scanner')
-        },
-        {
-            id: 'food',
-            label: 'Food Tokens',
-            path: '/admin/food-tokens',
-            icon: RestaurantRoundedIcon,
-            isActive: isFoodTokensActive,
-            onClick: () => handleNavigate('/admin/food-tokens')
-        },
-        {
+    // If 5 or fewer modules are assigned, render all of them full-width with NO More button.
+    // If more than 5 modules are assigned, show 4 quick modules + More button (opening drawer for remaining).
+    const priorityPaths = [
+        '/admin/dashboard',
+        '/admin/hostel-provision',
+        '/admin/qr-scanner',
+        '/admin/food-tokens'
+    ];
+
+    let barMenus = [];
+    let drawerMenus = [];
+
+    if (menus.length <= 5) {
+        barMenus = menus;
+    } else {
+        const prioritized = priorityPaths
+            .map(p => menus.find(m => m.path === p))
+            .filter(Boolean);
+        const remaining = menus.filter(m => !priorityPaths.includes(m.path));
+        const combined = [...prioritized, ...remaining];
+        barMenus = combined.slice(0, 4);
+        const barPathSet = new Set(barMenus.map(m => m.path));
+        drawerMenus = menus.filter(m => !barPathSet.has(m.path));
+    }
+
+    const navItems = barMenus.map(m => ({
+        id: m.id || m.path,
+        label: m.name,
+        path: m.path,
+        ...getNavIconConfig(m),
+        isActive: isMenuPathActive(m.path),
+        onClick: () => handleNavigate(m.path)
+    }));
+
+    if (drawerMenus.length > 0) {
+        const isOtherModuleActive = drawerMenus.some(m => isMenuPathActive(m.path));
+        navItems.push({
             id: 'modules',
             label: 'All Modules',
             path: null,
-            icon: GridViewOutlinedIcon,
+            IconComp: GridViewOutlinedIcon,
             isActive: isOtherModuleActive || modulesSheetOpen,
             onClick: () => setModulesSheetOpen(true)
-        }
-    ];
-
-    // Only show items that this user has permission to access
-    const navItems = allPotentialNavItems.filter(item => !item.path || menus.some(m => m.path === item.path));
+        });
+    }
 
     return (
         <>
@@ -111,23 +121,28 @@ const MobileBottomBar = () => {
                     bottom: { xs: '14px', sm: '20px' },
                     left: '50%',
                     transform: 'translateX(-50%)',
-                    width: { xs: 'calc(100% - 28px)', sm: '380px' },
-                    maxWidth: '410px',
+                    width: { xs: 'calc(100% - 24px)', sm: '420px' },
+                    maxWidth: '460px',
                     height: '64px',
                     bgcolor: '#ffffff',
                     borderRadius: { xs: '14px', sm: '16px' },
                     boxShadow: '0 12px 34px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.04)',
                     border: '1px solid rgba(226, 232, 240, 0.9)',
                     alignItems: 'center',
-                    justifyContent: 'space-around',
-                    px: 0.5,
+                    justifyContent: 'space-evenly',
+                    px: { xs: 0.5, sm: 1 },
                     zIndex: 1200,
                     userSelect: 'none'
                 }}
             >
                 {navItems.map((item) => {
-                    const IconComponent = item.icon;
+                    const IconComponent = item.IconComp;
                     const active = item.isActive;
+                    const iconSx = {
+                        fontSize: active ? { xs: 26, sm: 28 } : { xs: 24, sm: 26 },
+                        color: active ? '#ffffff' : 'inherit',
+                        transition: 'font-size 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.2s ease'
+                    };
 
                     return (
                         <Box
@@ -172,21 +187,20 @@ const MobileBottomBar = () => {
                                     }
                                 }}
                             >
-                                <IconComponent
-                                    sx={{
-                                        fontSize: active ? { xs: 26, sm: 28 } : { xs: 24, sm: 26 },
-                                        color: active ? '#ffffff' : 'inherit',
-                                        transition: 'font-size 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.2s ease'
-                                    }}
-                                />
+                                {IconComponent ? (
+                                    <IconComponent sx={iconSx} />
+                                ) : item.iconElement ? (
+                                    React.cloneElement(item.iconElement, { sx: iconSx })
+                                ) : null}
                             </Box>
                         </Box>
                     );
                 })}
             </Box>
 
-            {/* Bottom Sheet Drawer for All Modules */}
-            <Drawer
+            {/* Bottom Sheet Drawer for All Modules (only needed when > 5 modules) */}
+            {drawerMenus.length > 0 && (
+                <Drawer
                 anchor="bottom"
                 open={modulesSheetOpen}
                 onClose={() => setModulesSheetOpen(false)}
@@ -316,6 +330,7 @@ const MobileBottomBar = () => {
                     />
                 </Box>
             </Drawer>
+            )}
         </>
     );
 };

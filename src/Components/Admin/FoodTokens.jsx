@@ -651,12 +651,23 @@ const FoodTokens = () => {
                     universityName: univName,
                     registrationId: person.registrationId || '',
                     people: [],
-                    totalMealAmount: 0
+                    totalMealAmount: 0,
+                    totalPaidAmount: 0,
+                    hasUnpaidOrPartial: false
                 });
             }
             const grp = groupMap.get(univName);
             grp.people.push(person);
-            grp.totalMealAmount += Number(person.mealTotalAmount) || 0;
+            const personTotal = Number(person.mealTotalAmount) || 0;
+            const isPersonFullyPaid = person.mealPaymentStatus === 'Paid';
+            const personPaid = isPersonFullyPaid
+                ? (Number(person.mealPaidAmount) || personTotal)
+                : (Number(person.mealPaidAmount) || 0);
+            grp.totalMealAmount += personTotal;
+            grp.totalPaidAmount += personPaid;
+            if (!isPersonFullyPaid) {
+                grp.hasUnpaidOrPartial = true;
+            }
         });
         return Array.from(groupMap.values()).sort((a, b) => (
             a.universityName.localeCompare(b.universityName)
@@ -2045,13 +2056,19 @@ const FoodTokens = () => {
                                                             {group.totalMealAmount > 0 && (
                                                                 <Chip
                                                                     size="small"
-                                                                    label={`Total: ₹${group.totalMealAmount.toLocaleString('en-IN')}`}
+                                                                    label={
+                                                                        group.hasUnpaidOrPartial && group.totalPaidAmount > 0
+                                                                            ? `Paid: ₹${group.totalPaidAmount.toLocaleString('en-IN')} / ₹${group.totalMealAmount.toLocaleString('en-IN')}`
+                                                                            : group.hasUnpaidOrPartial
+                                                                                ? `Pending: ₹${group.totalMealAmount.toLocaleString('en-IN')}`
+                                                                                : `Total: ₹${group.totalMealAmount.toLocaleString('en-IN')}`
+                                                                    }
                                                                     sx={{
                                                                         height: 22,
                                                                         fontSize: '11px',
                                                                         fontWeight: 700,
-                                                                        bgcolor: '#dcfce7',
-                                                                        color: '#15803d'
+                                                                        bgcolor: group.hasUnpaidOrPartial ? '#fef3c7' : '#dcfce7',
+                                                                        color: group.hasUnpaidOrPartial ? '#b45309' : '#15803d'
                                                                     }}
                                                                 />
                                                             )}
@@ -2296,7 +2313,15 @@ const FoodTokens = () => {
                                             <Typography sx={{ color: '#475569', fontSize: '14px', mt: 0.5 }}>
                                                 {selectedPerson.teamOrSport} • Mobile: {selectedPerson.identifier || 'N/A'}
                                                 {selectedPerson.mealTotalAmount > 0 && (
-                                                    <> • Meal Total: <strong>₹{Number(selectedPerson.mealTotalAmount).toLocaleString('en-IN')}</strong>{selectedPerson.mealPaymentMode ? ` (${selectedPerson.mealPaymentMode}${selectedPerson.mealPaymentStatus ? ` - ${selectedPerson.mealPaymentStatus}` : ''})` : ''}</>
+                                                    <>
+                                                        {' • '}
+                                                        {selectedPerson.mealPaymentStatus === 'Partial' && selectedPerson.mealPaidAmount > 0 ? (
+                                                            <>Meal Paid: <strong>₹{Number(selectedPerson.mealPaidAmount).toLocaleString('en-IN')} / ₹{Number(selectedPerson.mealTotalAmount).toLocaleString('en-IN')}</strong></>
+                                                        ) : (
+                                                            <>Meal Total: <strong>₹{Number(selectedPerson.mealTotalAmount).toLocaleString('en-IN')}</strong></>
+                                                        )}
+                                                        {selectedPerson.mealPaymentMode ? ` (${selectedPerson.mealPaymentMode}${selectedPerson.mealPaymentStatus ? ` - ${selectedPerson.mealPaymentStatus}` : ''})` : ''}
+                                                    </>
                                                 )}
                                             </Typography>
                                             {(selectedPerson.arrivalDate || selectedPerson.departureDate) && (
