@@ -30,10 +30,12 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
 
     const isCoachUser = dashData?.userType === 'coach' || user?.role === 'coach';
     const isCautionPaid = Boolean(cd.paid && cd.amount > 0);
-    const isMealPaid = Boolean(mp.paid);
+    const mealPaidValue = Number(mp.paidAmount ?? (mp.paid ? mp.amount : 0) ?? 0);
+    const isMealPaid = Boolean(mp.paid && mealPaidValue > 0);
+    const displayMealsCount = mp.paidMealsCount > 0 ? mp.paidMealsCount : (mp.optedMealsCount || 0);
     const isMealWilling = String(mp.foodWilling || '').trim().toLowerCase() === 'yes' || isMealPaid;
     const isOnlineMealMode = String(mp.mode || '').trim().toLowerCase() === 'online';
-    const totalPaidAmount = (isCautionPaid ? Number(cd.amount) : 0) + (isMealPaid ? Number(mp.amount) : 0);
+    const totalPaidAmount = (isCautionPaid ? Number(cd.amount) : 0) + (isMealPaid ? mealPaidValue : 0);
 
     const currentName = String(playerDetails?.name || user?.name || '').trim().toLowerCase();
     const currentPhone = String(playerDetails?.mobileNo || user?.mobile || '').trim();
@@ -97,7 +99,7 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
             setDownloadingMealReceipt(true);
             toast.info('Generating Food Token payment receipt PDF...', { id: 'meal-receipt-toast' });
             await downloadMealPaymentReceiptPDF({
-                amount: mp.amount,
+                amount: mealPaidValue,
                 receiptNo: mp.receiptNo,
                 universityName: mp.universityName || playerDetails?.university || user?.university || '',
                 playerName: mp.playerName || playerDetails?.name || user?.name || '',
@@ -107,7 +109,7 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
                 paymentId: mp.paymentId,
                 collectedBy: mp.collectedBy,
                 paidAt: mp.paidAt,
-                optedMealsCount: mp.optedMealsCount
+                optedMealsCount: displayMealsCount
             });
             toast.success('Food Token receipt downloaded successfully!', { id: 'meal-receipt-toast' });
         } catch (err) {
@@ -279,7 +281,7 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
                             <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
                                 <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, mb: 2.5 }}>
                                     <Typography variant="h3" fontWeight="800" color="#16a34a">
-                                        ₹{Number(mp.amount || 0).toLocaleString('en-IN')}
+                                        ₹{mealPaidValue.toLocaleString('en-IN')}
                                     </Typography>
                                     <Typography variant="subtitle1" fontWeight="700" color="#16a34a">
                                         Paid ({isOnlineMealMode ? 'Online' : 'Offline'})
@@ -304,7 +306,7 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
                                         <Box>
                                             <Typography variant="caption" color="#64748b" display="block">Opted Meals</Typography>
                                             <Typography variant="body2" fontWeight="700" color="#1e293b">
-                                                {mp.optedMealsCount || 0} Meals
+                                                {displayMealsCount} Meals
                                             </Typography>
                                         </Box>
                                         <Box>

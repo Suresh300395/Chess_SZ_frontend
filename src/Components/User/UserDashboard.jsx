@@ -74,6 +74,9 @@ const UserDashboard = () => {
         socket.on('caution_deposit_updated', () => {
             fetchDashboard();
         });
+        socket.on('foodTokenUpdated', () => {
+            fetchDashboard();
+        });
 
         return () => {
             socket.disconnect();
@@ -85,9 +88,11 @@ const UserDashboard = () => {
     const cd = dashData?.cautionDeposit || {};
     const mp = dashData?.mealPayment || {};
     const isCoachUser = dashData?.userType === 'coach' || user?.role === 'coach';
-    const totalPaidAmount = (cd.paid && cd.amount > 0 ? Number(cd.amount) : 0) + (mp.paid && mp.amount > 0 ? Number(mp.amount) : 0);
     const isCautionPaid = Boolean(cd.paid && cd.amount > 0);
-    const isMealPaid = Boolean(mp.paid);
+    const mealPaidValue = Number(mp.paidAmount ?? (mp.paid ? mp.amount : 0) ?? 0);
+    const mealTotalValue = Number(mp.totalAmount ?? mp.amount ?? 0);
+    const isMealPaid = Boolean(mp.paid && mealPaidValue > 0);
+    const totalPaidAmount = (isCautionPaid ? Number(cd.amount) : 0) + (isMealPaid ? mealPaidValue : 0);
     const isMealWilling = String(mp.foodWilling || '').trim().toLowerCase() === 'yes' || isMealPaid;
     const isAllPaid = isCoachUser
         ? (totalPaidAmount > 0 && (isCautionPaid || isMealPaid))
@@ -624,7 +629,7 @@ const UserDashboard = () => {
                                                     </Typography>
                                                     <Typography variant="body2" fontWeight="700" color={isMealPaid ? '#166534' : (isMealWilling ? '#b45309' : '#64748b')}>
                                                         {isMealWilling
-                                                            ? `₹${Number(mp.amount || 0).toLocaleString('en-IN')} (${isMealPaid ? 'Paid' : 'Pending'})`
+                                                            ? `₹${(isMealPaid ? mealPaidValue : mealTotalValue).toLocaleString('en-IN')} (${isMealPaid ? 'Paid' : 'Pending'})`
                                                             : 'Not Opted'}
                                                     </Typography>
                                                 </Box>
