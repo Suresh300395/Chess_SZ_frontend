@@ -45,12 +45,31 @@ import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import PaymentsIcon from '@mui/icons-material/Payments';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import HotelIcon from '@mui/icons-material/Hotel';
-import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty';
 import io from 'socket.io-client';
 import { toast } from 'sonner';
 
 import { paymentAPI, SOCKET_URL } from '../../utils/api';
 import { AnimatedCard, AnimatedText } from '../animations';
+
+const sumOfflineCollected = (records) => records.reduce(
+    (acc, p) => {
+        if (p.mealPaymentStatus === 'PAID') {
+            acc.count += 1;
+            acc.total += Number(p.mealTotalAmount || 0);
+        } else if (p.mealPaymentStatus === 'PARTIAL' && Number(p.mealPaidAmount || 0) > 0) {
+            acc.count += 1;
+            acc.total += Number(p.mealPaidAmount || 0);
+        }
+        return acc;
+    },
+    { total: 0, count: 0 }
+);
+
+const getOfflineDisplayAmount = (item) => (
+    (item?.mealPaymentStatus === 'PAID' || item?.mealPaymentStatus === 'PARTIAL')
+        ? Number(item?.mealPaidAmount || item?.mealTotalAmount || 0)
+        : Number(item?.mealTotalAmount || 0)
+);
 
 const Payments = () => {
     // Data state
@@ -185,14 +204,22 @@ const Payments = () => {
                 foodList.push(...offlineMapped);
             }
 
-            // Apply status filter for food tokens
-            if (statusFilter !== 'all') {
+            // Apply status filter for food tokens: default ('all') shows only paid collections matching KPI cards
+            if (statusFilter === 'all') {
                 foodList = foodList.filter(item => {
                     if (item.recordType === 'online') {
-                        return item.status === statusFilter.toUpperCase();
-                    } else {
-                        return item.mealPaymentStatus === statusFilter.toUpperCase();
+                        return item.status === 'PAID';
                     }
+                    return item.mealPaymentStatus === 'PAID' ||
+                        (item.mealPaymentStatus === 'PARTIAL' && Number(item.mealPaidAmount || 0) > 0);
+                });
+            } else {
+                const targetStatus = statusFilter.toUpperCase();
+                foodList = foodList.filter(item => {
+                    if (item.recordType === 'online') {
+                        return item.status === targetStatus;
+                    }
+                    return item.mealPaymentStatus === targetStatus;
                 });
             }
         }
@@ -376,20 +403,7 @@ const Payments = () => {
                 }
             });
 
-            let offlinePaidTotal = 0;
-            let offlinePaidCount = 0;
-            let offlinePendingTotal = 0;
-            let offlinePendingCount = 0;
-            targetOffline.forEach(p => {
-                const amt = Number(p.mealTotalAmount || 0);
-                if (p.mealPaymentStatus === 'PAID') {
-                    offlinePaidCount++;
-                    offlinePaidTotal += amt;
-                } else {
-                    offlinePendingCount++;
-                    offlinePendingTotal += amt;
-                }
-            });
+            const { total: offlinePaidTotal, count: offlinePaidCount } = sumOfflineCollected(targetOffline);
 
             const totalFoodCollected = onlineTotal + offlinePaidTotal;
 
@@ -438,21 +452,6 @@ const Payments = () => {
                     hoverBorder: '#fed7aa',
                     badgeBg: '#fff7ed',
                     badgeColor: '#c2410c'
-                },
-                {
-                    title: 'PENDING MEAL PAYMENTS',
-                    count: `₹${offlinePendingTotal.toLocaleString('en-IN')}`,
-                    subtitle: `${offlinePendingCount} player(s) pending desk payment`,
-                    badge: 'Pending',
-                    icon: <HourglassEmptyIcon sx={{ fontSize: { xs: 22, sm: 26 }, color: '#ffffff' }} />,
-                    bgIcon: <HourglassEmptyIcon sx={{ fontSize: 90, color: '#ea580c' }} />,
-                    gradient: 'linear-gradient(135deg, #ea580c 0%, #f97316 100%)',
-                    shadow: 'rgba(234, 88, 12, 0.22)',
-                    bgGradient: 'linear-gradient(145deg, #ffffff 0%, #fff7ed 100%)',
-                    borderColor: '#e2e8f0',
-                    hoverBorder: '#fdba74',
-                    badgeBg: '#fff7ed',
-                    badgeColor: '#c2410c'
                 }
             ];
         }
@@ -460,10 +459,6 @@ const Payments = () => {
         // 3. DYNAMIC STATS FOR ALL PAYMENTS (COMBINED)
         let dynOnlineTotal = 0;
         let dynOnlinePaidCount = 0;
-        let dynOfflinePaidTotal = 0;
-        let dynOfflinePaidCount = 0;
-        let dynOfflinePendingTotal = 0;
-        let dynOfflinePendingCount = 0;
         let dynCautionTotal = 0;
         let dynCautionPaidCount = 0;
         let dynCautionRefundedTotal = 0;
@@ -479,19 +474,10 @@ const Payments = () => {
             }
         });
 
-        offlineFoodPayments.forEach(p => {
-            if (query && !`${p.universityName || ''} ${p.playerName || ''} ${p.mobileNo || ''} ${p.aiuId || ''} ${p.mealCollectedBy || ''}`.toLowerCase().includes(query)) {
-                return;
-            }
-            const amt = Number(p.mealTotalAmount || 0);
-            if (p.mealPaymentStatus === 'PAID') {
-                dynOfflinePaidCount++;
-                dynOfflinePaidTotal += amt;
-            } else {
-                dynOfflinePendingCount++;
-                dynOfflinePendingTotal += amt;
-            }
-        });
+        const filteredOfflineForAll = query
+            ? offlineFoodPayments.filter(p => `${p.universityName || ''} ${p.playerName || ''} ${p.mobileNo || ''} ${p.aiuId || ''} ${p.mealCollectedBy || ''}`.toLowerCase().includes(query))
+            : offlineFoodPayments;
+        const { total: dynOfflinePaidTotal, count: dynOfflinePaidCount } = sumOfflineCollected(filteredOfflineForAll);
 
         cautionDeposits.forEach(cd => {
             if (query && !`${cd.universityName || ''} ${cd.paidBy?.name || ''} ${cd.paidBy?.phone || ''} ${cd.receiptNo || ''} ${cd.collectedBy || ''} ${cd.notes || ''}`.toLowerCase().includes(query)) {
@@ -545,7 +531,7 @@ const Payments = () => {
             {
                 title: 'FOOD TOKENS (OFFLINE)',
                 count: `₹${dynOfflinePaidTotal.toLocaleString('en-IN')}`,
-                subtitle: `${dynOfflinePaidCount} Paid | ${dynOfflinePendingCount} Pending`,
+                subtitle: `${dynOfflinePaidCount} Paid Cash/Desk Collections`,
                 badge: 'Offline Desk',
                 icon: <RestaurantMenuIcon sx={{ fontSize: { xs: 22, sm: 26 }, color: '#ffffff' }} />,
                 bgIcon: <RestaurantMenuIcon sx={{ fontSize: 90, color: '#d97706' }} />,
@@ -607,7 +593,7 @@ const Payments = () => {
                         item.universityName || '',
                         item.playerName || '',
                         item.mobileNo || '',
-                        item.mealTotalAmount || 0,
+                        getOfflineDisplayAmount(item),
                         'Offline Desk',
                         item.mealPaymentStatus || 'PENDING',
                         item.aiuId || '',
@@ -634,7 +620,7 @@ const Payments = () => {
                 if (item.recordType === 'online') {
                     return ['Food Token Online', item.universityName, (item.playersSummary || []).map(p => p.playerName).join(', '), item.actualAmount || 0, 'Razorpay Online', item.status, item.paymentId || item.orderId, item.paidAt ? new Date(item.paidAt).toLocaleString('en-IN') : ''];
                 } else if (item.recordType === 'offline') {
-                    return ['Food Token Offline', item.universityName, item.playerName, item.mealTotalAmount || 0, 'Offline Desk', item.mealPaymentStatus, item.aiuId || '', item.mealPaidAt ? new Date(item.mealPaidAt).toLocaleString('en-IN') : ''];
+                    return ['Food Token Offline', item.universityName, item.playerName, getOfflineDisplayAmount(item), 'Offline Desk', item.mealPaymentStatus, item.aiuId || '', item.mealPaidAt ? new Date(item.mealPaidAt).toLocaleString('en-IN') : ''];
                 } else {
                     return ['Caution Deposit', item.universityName, `${item.targetType || 'Team'} - ${item.paidBy?.name || ''}`, item.amount || 2000, item.paymentMode, item.paid ? (item.refundStatus === 'Refunded' ? 'Refunded' : 'Paid') : 'Unpaid', item.receiptNo || '', item.paidAt ? new Date(item.paidAt).toLocaleString('en-IN') : ''];
                 }
@@ -747,7 +733,7 @@ const Payments = () => {
                         xs: 'minmax(0, 1fr)',
                         sm: 'repeat(2, minmax(0, 1fr))',
                         md: 'repeat(2, minmax(0, 1fr))',
-                        lg: 'repeat(4, minmax(0, 1fr))'
+                        lg: `repeat(${Math.min(Math.max(stats.length, 1), 4)}, minmax(0, 1fr))`
                     },
                     gap: { xs: 1.5, sm: 2, xl: 2.5 },
                     mb: 3,
@@ -1038,6 +1024,7 @@ const Payments = () => {
                                 ) : (
                                     [
                                         <MenuItem key="paid" value="paid">Paid</MenuItem>,
+                                        <MenuItem key="partial" value="partial">Partial</MenuItem>,
                                         <MenuItem key="pending" value="pending">Pending</MenuItem>,
                                         <MenuItem key="failed" value="failed">Failed</MenuItem>
                                     ]
@@ -1242,7 +1229,7 @@ const Payments = () => {
                                                         )}
                                                         {isOffline && (
                                                             <Typography variant="body2" sx={{ fontWeight: 700, color: '#0f172a' }}>
-                                                                ₹{Number(record.mealTotalAmount || 0).toLocaleString('en-IN')}
+                                                                ₹{getOfflineDisplayAmount(record).toLocaleString('en-IN')}
                                                             </Typography>
                                                         )}
                                                         {isCaution && (
@@ -1300,6 +1287,8 @@ const Payments = () => {
                                                         {isOffline && (
                                                             record.mealPaymentStatus === 'PAID' ? (
                                                                 <Chip label="PAID" size="small" sx={{ bgcolor: '#dcfce7', color: '#15803d', fontWeight: 700, fontSize: '0.72rem' }} />
+                                                            ) : record.mealPaymentStatus === 'PARTIAL' ? (
+                                                                <Chip label="PARTIAL" size="small" sx={{ bgcolor: '#dbeafe', color: '#1d4ed8', fontWeight: 700, fontSize: '0.72rem' }} />
                                                             ) : (
                                                                 <Chip label="PENDING" size="small" sx={{ bgcolor: '#fef3c7', color: '#b45309', fontWeight: 700, fontSize: '0.72rem' }} />
                                                             )
@@ -1517,7 +1506,7 @@ const Payments = () => {
                                     <Box>
                                         <Typography variant="caption" sx={{ color: '#64748b' }}>Amount</Typography>
                                         <Typography variant="body2" sx={{ fontWeight: 700, color: '#0f172a' }}>
-                                            ₹{Number(selectedDetail.mealTotalAmount || 0).toLocaleString('en-IN')}
+                                            ₹{getOfflineDisplayAmount(selectedDetail).toLocaleString('en-IN')}
                                         </Typography>
                                     </Box>
                                     <Box>

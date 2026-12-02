@@ -12,6 +12,7 @@ import LiveTvIcon from '@mui/icons-material/LiveTv';
 import MapIcon from '@mui/icons-material/Map';
 import ApartmentIcon from '@mui/icons-material/Apartment';
 import SchoolIcon from '@mui/icons-material/School';
+import AssessmentIcon from '@mui/icons-material/Assessment';
 
 export const ALL_ADMIN_MODULES = [
     { id: 'dashboard', name: 'Dashboard', path: '/admin/dashboard', icon: <DashboardIcon />, description: 'Overview metrics & analytics' },
@@ -23,6 +24,7 @@ export const ALL_ADMIN_MODULES = [
     { id: 'qr-scanner', name: 'QR Scanner', path: '/admin/qr-scanner', icon: <QrCodeScannerIcon />, description: 'Scan & redeem food tokens' },
     { id: 'caution-deposite', name: 'Caution Deposit', path: '/admin/caution-deposite', icon: <PaymentsIcon />, description: 'Collect & refund caution deposits' },
     { id: 'payments', name: 'Payments', path: '/admin/payments', icon: <AccountBalanceWalletIcon />, description: 'Online payment transactions & gateway logs' },
+    { id: 'reports', name: 'Reports', path: '/admin/reports', icon: <AssessmentIcon />, description: 'Registration & paid food token collection reports' },
     { id: 'manage-live-board', name: 'Manage Live Board', path: '/admin/manage-live-board', icon: <LiveTvIcon />, description: 'Update live match rounds & scores' },
     { id: 'manage-blocks', name: 'Manage Blocks', path: '/admin/manage-blocks', icon: <ApartmentIcon />, description: 'Configure hostel blocks & rooms' },
     { id: 'route-map-upload', name: 'Route Map Upload', path: '/admin/route-map-upload', icon: <MapIcon />, description: 'Upload campus navigation route maps' },
@@ -52,6 +54,7 @@ export const getMenusByRole = (role, allowedModules = undefined) => {
         'qr-scanner',
         'caution-deposite',
         'payments',
+        'reports',
         'manage-live-board'
     ];
     return ALL_ADMIN_MODULES.filter(m => defaultIds.includes(m.id));

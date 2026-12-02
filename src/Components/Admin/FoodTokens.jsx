@@ -1402,6 +1402,67 @@ const FoodTokens = () => {
         [computeSelectedPendingPayment, teamDialogPeople, selectedTeamMeals]
     );
 
+    const byDateTotals = useMemo(() => {
+        const rows = stats?.byDate || [];
+        return rows.reduce(
+            (acc, row) => ({
+                totalTokens: acc.totalTokens + (Number(row.totalTokens) || 0),
+                breakfastTotal: acc.breakfastTotal + (Number(row.breakfast?.total) || 0),
+                breakfastRedeemed: acc.breakfastRedeemed + (Number(row.breakfast?.redeemed) || 0),
+                lunchTotal: acc.lunchTotal + (Number(row.lunch?.total) || 0),
+                lunchRedeemed: acc.lunchRedeemed + (Number(row.lunch?.redeemed) || 0),
+                dinnerTotal: acc.dinnerTotal + (Number(row.dinner?.total) || 0),
+                dinnerRedeemed: acc.dinnerRedeemed + (Number(row.dinner?.redeemed) || 0),
+                totalRedeemed: acc.totalRedeemed + (Number(row.totalRedeemed) || 0),
+                onlineAmount: acc.onlineAmount + (Number(row.onlineAmount) || 0),
+                offlineAmount: acc.offlineAmount + (Number(row.offlineAmount) || 0),
+                breakfastOnline: acc.breakfastOnline + (Number(row.breakfast?.onlineAmount) || 0),
+                breakfastOffline: acc.breakfastOffline + (Number(row.breakfast?.offlineAmount) || 0),
+                lunchOnline: acc.lunchOnline + (Number(row.lunch?.onlineAmount) || 0),
+                lunchOffline: acc.lunchOffline + (Number(row.lunch?.offlineAmount) || 0),
+                dinnerOnline: acc.dinnerOnline + (Number(row.dinner?.onlineAmount) || 0),
+                dinnerOffline: acc.dinnerOffline + (Number(row.dinner?.offlineAmount) || 0),
+            }),
+            {
+                totalTokens: 0,
+                breakfastTotal: 0,
+                breakfastRedeemed: 0,
+                lunchTotal: 0,
+                lunchRedeemed: 0,
+                dinnerTotal: 0,
+                dinnerRedeemed: 0,
+                totalRedeemed: 0,
+                onlineAmount: 0,
+                offlineAmount: 0,
+                breakfastOnline: 0,
+                breakfastOffline: 0,
+                lunchOnline: 0,
+                lunchOffline: 0,
+                dinnerOnline: 0,
+                dinnerOffline: 0,
+            }
+        );
+    }, [stats?.byDate]);
+
+    const renderOnlineOfflineAmount = (onlineAmt = 0, offlineAmt = 0, bold = false) => (
+        <Typography
+            sx={{
+                fontWeight: bold ? 800 : 700,
+                fontSize: bold ? '0.84rem' : '0.8rem',
+                whiteSpace: 'nowrap',
+                color: '#059669'
+            }}
+        >
+            ₹{(Number(onlineAmt) || 0).toLocaleString('en-IN')}
+            <Box component="span" sx={{ color: '#94a3b8', mx: 0.45, fontWeight: 600 }}>
+                /
+            </Box>
+            <Box component="span" sx={{ color: '#d97706', fontWeight: bold ? 800 : 700 }}>
+                ₹{(Number(offlineAmt) || 0).toLocaleString('en-IN')}
+            </Box>
+        </Typography>
+    );
+
     // Action button handlers: if payment is pending, prompt payment modal; otherwise issue & print
     const handleBulkActionButtonClick = () => {
         if (selectedBulkCount === 0) {
@@ -3727,47 +3788,150 @@ const FoodTokens = () => {
                                                 </TableRow>
                                             </TableHead>
                                             <TableBody>
-                                                {stats.byDate.map((row) => (
-                                                    <TableRow key={row.date} hover sx={{ '&:last-child td': { borderBottom: 0 } }}>
-                                                        <TableCell sx={{ fontWeight: 700, fontSize: '0.88rem', color: '#0f172a', py: 1.2 }}>
-                                                            {formatDateDDMMYYYY(row.date)}
-                                                        </TableCell>
-                                                        <TableCell sx={{ textAlign: 'center', py: 1.2 }}>
-                                                            <Typography sx={{ fontWeight: 800, color: '#0b5299', fontSize: '1rem' }}>
-                                                                {row.totalTokens}
-                                                            </Typography>
-                                                        </TableCell>
-                                                        <TableCell sx={{ textAlign: 'center', py: 1.2 }}>
-                                                            <Typography sx={{ fontWeight: 700, color: '#b45309', fontSize: '0.95rem' }}>
-                                                                {row.breakfast.total}
-                                                                <Box component="span" sx={{ color: '#15803d', fontWeight: 800, ml: 0.4 }}>
-                                                                    / {row.breakfast.redeemed}
-                                                                </Box>
-                                                            </Typography>
-                                                        </TableCell>
-                                                        <TableCell sx={{ textAlign: 'center', py: 1.2 }}>
-                                                            <Typography sx={{ fontWeight: 700, color: '#047857', fontSize: '0.95rem' }}>
-                                                                {row.lunch.total}
-                                                                <Box component="span" sx={{ color: '#15803d', fontWeight: 800, ml: 0.4 }}>
-                                                                    / {row.lunch.redeemed}
-                                                                </Box>
-                                                            </Typography>
-                                                        </TableCell>
-                                                        <TableCell sx={{ textAlign: 'center', py: 1.2 }}>
-                                                            <Typography sx={{ fontWeight: 700, color: '#1d4ed8', fontSize: '0.95rem' }}>
-                                                                {row.dinner.total}
-                                                                <Box component="span" sx={{ color: '#15803d', fontWeight: 800, ml: 0.4 }}>
-                                                                    / {row.dinner.redeemed}
-                                                                </Box>
-                                                            </Typography>
-                                                        </TableCell>
-                                                        <TableCell sx={{ textAlign: 'center', py: 1.2 }}>
-                                                            <Typography sx={{ fontWeight: 800, color: '#15803d', fontSize: '1rem' }}>
-                                                                {row.totalRedeemed}
-                                                            </Typography>
-                                                        </TableCell>
-                                                    </TableRow>
-                                                ))}
+                                                {stats.byDate.map((row) => {
+                                                    const dayCombinedAmount = (Number(row.onlineAmount) || 0) + (Number(row.offlineAmount) || 0);
+                                                    return (
+                                                        <React.Fragment key={row.date}>
+                                                            <TableRow hover sx={{ '& td': { borderBottom: '1px dashed #e2e8f0' } }}>
+                                                                <TableCell sx={{ fontWeight: 700, fontSize: '0.88rem', color: '#0f172a', py: 1.2 }}>
+                                                                    {formatDateDDMMYYYY(row.date)}
+                                                                </TableCell>
+                                                                <TableCell sx={{ textAlign: 'center', py: 1.2 }}>
+                                                                    <Typography sx={{ fontWeight: 800, color: '#0b5299', fontSize: '1rem' }}>
+                                                                        {row.totalTokens}
+                                                                    </Typography>
+                                                                </TableCell>
+                                                                <TableCell sx={{ textAlign: 'center', py: 1.2 }}>
+                                                                    <Typography sx={{ fontWeight: 700, color: '#b45309', fontSize: '0.95rem' }}>
+                                                                        {row.breakfast.total}
+                                                                        <Box component="span" sx={{ color: '#15803d', fontWeight: 800, ml: 0.4 }}>
+                                                                            / {row.breakfast.redeemed}
+                                                                        </Box>
+                                                                    </Typography>
+                                                                </TableCell>
+                                                                <TableCell sx={{ textAlign: 'center', py: 1.2 }}>
+                                                                    <Typography sx={{ fontWeight: 700, color: '#047857', fontSize: '0.95rem' }}>
+                                                                        {row.lunch.total}
+                                                                        <Box component="span" sx={{ color: '#15803d', fontWeight: 800, ml: 0.4 }}>
+                                                                            / {row.lunch.redeemed}
+                                                                        </Box>
+                                                                    </Typography>
+                                                                </TableCell>
+                                                                <TableCell sx={{ textAlign: 'center', py: 1.2 }}>
+                                                                    <Typography sx={{ fontWeight: 700, color: '#1d4ed8', fontSize: '0.95rem' }}>
+                                                                        {row.dinner.total}
+                                                                        <Box component="span" sx={{ color: '#15803d', fontWeight: 800, ml: 0.4 }}>
+                                                                            / {row.dinner.redeemed}
+                                                                        </Box>
+                                                                    </Typography>
+                                                                </TableCell>
+                                                                <TableCell sx={{ textAlign: 'center', py: 1.2 }}>
+                                                                    <Typography sx={{ fontWeight: 800, color: '#15803d', fontSize: '1rem' }}>
+                                                                        {row.totalRedeemed}
+                                                                    </Typography>
+                                                                </TableCell>
+                                                            </TableRow>
+                                                            {/* Meal-wise Online / Offline Amount Row for this Date */}
+                                                            <TableRow sx={{ bgcolor: '#fafbfc', '& td': { borderBottom: '1px solid #e2e8f0' } }}>
+                                                                <TableCell sx={{ py: 0.75, pl: 2.5 }}>
+                                                                    <Typography sx={{ fontSize: '0.74rem', fontWeight: 700, color: '#64748b', whiteSpace: 'nowrap' }}>
+                                                                        Amount (
+                                                                        <Box component="span" sx={{ color: '#059669' }}>Online</Box>
+                                                                        {' / '}
+                                                                        <Box component="span" sx={{ color: '#d97706' }}>Offline</Box>
+                                                                        )
+                                                                    </Typography>
+                                                                </TableCell>
+                                                                <TableCell sx={{ textAlign: 'center', py: 0.75 }}>
+                                                                    {renderOnlineOfflineAmount(row.onlineAmount, row.offlineAmount)}
+                                                                </TableCell>
+                                                                <TableCell sx={{ textAlign: 'center', py: 0.75 }}>
+                                                                    {renderOnlineOfflineAmount(row.breakfast?.onlineAmount, row.breakfast?.offlineAmount)}
+                                                                </TableCell>
+                                                                <TableCell sx={{ textAlign: 'center', py: 0.75 }}>
+                                                                    {renderOnlineOfflineAmount(row.lunch?.onlineAmount, row.lunch?.offlineAmount)}
+                                                                </TableCell>
+                                                                <TableCell sx={{ textAlign: 'center', py: 0.75 }}>
+                                                                    {renderOnlineOfflineAmount(row.dinner?.onlineAmount, row.dinner?.offlineAmount)}
+                                                                </TableCell>
+                                                                <TableCell sx={{ textAlign: 'center', py: 0.75 }}>
+                                                                    <Typography sx={{ fontWeight: 800, color: '#0f172a', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
+                                                                        Total: ₹{dayCombinedAmount.toLocaleString('en-IN')}
+                                                                    </Typography>
+                                                                </TableCell>
+                                                            </TableRow>
+                                                        </React.Fragment>
+                                                    );
+                                                })}
+                                                {/* Overall Totals Row */}
+                                                <TableRow sx={{ bgcolor: '#f8fafc', '& td': { borderTop: '2px solid #cbd5e1', borderBottom: '1px dashed #cbd5e1' } }}>
+                                                    <TableCell sx={{ fontWeight: 800, fontSize: '0.9rem', color: '#0f172a', py: 1.3 }}>
+                                                        Total Tokens
+                                                    </TableCell>
+                                                    <TableCell sx={{ textAlign: 'center', py: 1.3 }}>
+                                                        <Typography sx={{ fontWeight: 900, color: '#0b5299', fontSize: '1.05rem' }}>
+                                                            {byDateTotals.totalTokens}
+                                                        </Typography>
+                                                    </TableCell>
+                                                    <TableCell sx={{ textAlign: 'center', py: 1.3 }}>
+                                                        <Typography sx={{ fontWeight: 800, color: '#b45309', fontSize: '0.98rem' }}>
+                                                            {byDateTotals.breakfastTotal}
+                                                            <Box component="span" sx={{ color: '#15803d', fontWeight: 800, ml: 0.4 }}>
+                                                                / {byDateTotals.breakfastRedeemed}
+                                                            </Box>
+                                                        </Typography>
+                                                    </TableCell>
+                                                    <TableCell sx={{ textAlign: 'center', py: 1.3 }}>
+                                                        <Typography sx={{ fontWeight: 800, color: '#047857', fontSize: '0.98rem' }}>
+                                                            {byDateTotals.lunchTotal}
+                                                            <Box component="span" sx={{ color: '#15803d', fontWeight: 800, ml: 0.4 }}>
+                                                                / {byDateTotals.lunchRedeemed}
+                                                            </Box>
+                                                        </Typography>
+                                                    </TableCell>
+                                                    <TableCell sx={{ textAlign: 'center', py: 1.3 }}>
+                                                        <Typography sx={{ fontWeight: 800, color: '#1d4ed8', fontSize: '0.98rem' }}>
+                                                            {byDateTotals.dinnerTotal}
+                                                            <Box component="span" sx={{ color: '#15803d', fontWeight: 800, ml: 0.4 }}>
+                                                                / {byDateTotals.dinnerRedeemed}
+                                                            </Box>
+                                                        </Typography>
+                                                    </TableCell>
+                                                    <TableCell sx={{ textAlign: 'center', py: 1.3 }}>
+                                                        <Typography sx={{ fontWeight: 900, color: '#15803d', fontSize: '1.05rem' }}>
+                                                            {byDateTotals.totalRedeemed}
+                                                        </Typography>
+                                                    </TableCell>
+                                                </TableRow>
+                                                {/* Overall Amount Row */}
+                                                <TableRow sx={{ bgcolor: '#f1f5f9', '& td': { borderBottom: 0 } }}>
+                                                    <TableCell sx={{ py: 1.05, pl: 2 }}>
+                                                        <Typography sx={{ fontSize: '0.78rem', fontWeight: 800, color: '#334155', whiteSpace: 'nowrap' }}>
+                                                            Total Amount (
+                                                            <Box component="span" sx={{ color: '#059669' }}>Online</Box>
+                                                            {' / '}
+                                                            <Box component="span" sx={{ color: '#d97706' }}>Offline</Box>
+                                                            )
+                                                        </Typography>
+                                                    </TableCell>
+                                                    <TableCell sx={{ textAlign: 'center', py: 1.05 }}>
+                                                        {renderOnlineOfflineAmount(byDateTotals.onlineAmount, byDateTotals.offlineAmount, true)}
+                                                    </TableCell>
+                                                    <TableCell sx={{ textAlign: 'center', py: 1.05 }}>
+                                                        {renderOnlineOfflineAmount(byDateTotals.breakfastOnline, byDateTotals.breakfastOffline, true)}
+                                                    </TableCell>
+                                                    <TableCell sx={{ textAlign: 'center', py: 1.05 }}>
+                                                        {renderOnlineOfflineAmount(byDateTotals.lunchOnline, byDateTotals.lunchOffline, true)}
+                                                    </TableCell>
+                                                    <TableCell sx={{ textAlign: 'center', py: 1.05 }}>
+                                                        {renderOnlineOfflineAmount(byDateTotals.dinnerOnline, byDateTotals.dinnerOffline, true)}
+                                                    </TableCell>
+                                                    <TableCell sx={{ textAlign: 'center', py: 1.05 }}>
+                                                        <Typography sx={{ fontWeight: 900, color: '#0f172a', fontSize: '0.88rem', whiteSpace: 'nowrap' }}>
+                                                            Total: ₹{(byDateTotals.onlineAmount + byDateTotals.offlineAmount).toLocaleString('en-IN')}
+                                                        </Typography>
+                                                    </TableCell>
+                                                </TableRow>
                                             </TableBody>
                                         </Table>
                                     </TableContainer>
