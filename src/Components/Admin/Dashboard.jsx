@@ -1,5 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { Box, Typography, Card, CardContent, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TablePagination, Button, Dialog, DialogTitle, DialogContent, Chip, IconButton, Tooltip } from '@mui/material';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Box, Typography, Card, CardContent, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TablePagination, Button, Dialog, DialogTitle, DialogContent, Chip, IconButton, Tooltip, TextField, InputAdornment } from '@mui/material';
+import SearchIcon from '@mui/icons-material/Search';
+import ClearIcon from '@mui/icons-material/Clear';
 import GroupsIcon from '@mui/icons-material/Groups';
 import EmojiEventsIcon from '@mui/icons-material/EmojiEvents';
 import FormatListNumberedIcon from '@mui/icons-material/FormatListNumbered';
@@ -9,7 +11,9 @@ import GridViewRoundedIcon from '@mui/icons-material/GridViewRounded';
 import TableRowsRoundedIcon from '@mui/icons-material/TableRowsRounded';
 import TableChartIcon from '@mui/icons-material/TableChart';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
+import RestaurantIcon from '@mui/icons-material/Restaurant';
 import io from 'socket.io-client';
+import { toast } from 'sonner';
 import { registrationAPI, SOCKET_URL } from '../../utils/api';
 import { formatDateDDMMYYYY } from '../../utils/dateUtils';
 import { exportTeamsToExcel, exportTeamsToPDF, exportSingleTeamToPDF } from '../../utils/exportUtils';
@@ -40,6 +44,36 @@ const Dashboard = () => {
     const [playerViewMode, setPlayerViewMode] = useState('cards');
     const [coachViewMode, setCoachViewMode] = useState('cards');
     const [teamsViewMode, setTeamsViewMode] = useState('table');
+    const [teamSearchQuery, setTeamSearchQuery] = useState('');
+    const [updatingFoodKey, setUpdatingFoodKey] = useState('');
+
+    const sortedRegistrations = useMemo(() => {
+        return [...registrations].sort((a, b) =>
+            String(a?.universityName || '').trim().localeCompare(
+                String(b?.universityName || '').trim(),
+                undefined,
+                { sensitivity: 'base' }
+            )
+        );
+    }, [registrations]);
+
+    const filteredRegistrations = useMemo(() => {
+        const q = teamSearchQuery.trim().toLowerCase();
+        if (!q) return sortedRegistrations;
+        return sortedRegistrations.filter(reg => {
+            const uniMatch = String(reg?.universityName || '').toLowerCase().includes(q);
+            const contactMatch = String(reg?.universityContact || '').toLowerCase().includes(q);
+            const playerMatch = Array.isArray(reg?.players) && reg.players.some(p =>
+                String(p?.playerName || '').toLowerCase().includes(q) ||
+                String(p?.mobileNo || '').toLowerCase().includes(q)
+            );
+            const coachMatch = Array.isArray(reg?.coaches) && reg.coaches.some(c =>
+                String(c?.name || '').toLowerCase().includes(q) ||
+                String(c?.mobileNo || '').toLowerCase().includes(q)
+            );
+            return uniMatch || contactMatch || playerMatch || coachMatch;
+        });
+    }, [sortedRegistrations, teamSearchQuery]);
 
     const handleOpenDialog = (reg) => {
         if (document.activeElement instanceof HTMLElement) {
@@ -52,6 +86,99 @@ const Dashboard = () => {
     const handleCloseDialog = () => {
         setOpenDialog(false);
         setSelectedReg(null);
+    };
+
+    const handleUpdateFoodWilling = async (registrationId, playerIds, nextFoodWilling, keyLabel) => {
+        if (!registrationId) return;
+        setUpdatingFoodKey(keyLabel);
+        try {
+            const res = await registrationAPI.updateFoodWilling(registrationId, {
+                playerIds,
+                foodWilling: nextFoodWilling
+            });
+            const data = await res.json();
+            if (res.ok && data.registration) {
+                setSelectedReg(data.registration);
+                setRegistrations(prev =>
+                    prev.map(r => (String(r._id) === String(data.registration._id) ? data.registration : r))
+                );
+                toast.success(data.message || `Updated food preference to ${nextFoodWilling}`);
+            } else {
+                toast.error(data.message || 'Failed to update food preference');
+            }
+        } catch (err) {
+            console.error('Error updating food preference:', err);
+            toast.error('Server error while updating food preference');
+        } finally {
+            setUpdatingFoodKey('');
+        }
+    };
+
+    const renderPlayerFoodControl = (player, compact = false) => {
+        const isFoodYes = String(player.foodWilling || '').trim().toLowerCase() === 'yes';
+        const isPaidFood =
+            ['paid', 'partial'].includes(String(player.mealPaymentStatus || '').trim().toLowerCase()) ||
+            Number(player.mealPaidAmount || 0) > 0;
+        const isBusy = updatingFoodKey === String(player._id) || updatingFoodKey === 'ALL';
+
+        return (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: compact ? 'nowrap' : 'wrap' }}>
+                <Chip
+                    label={player.foodWilling || 'N/A'}
+                    size="small"
+                    sx={{
+                        height: 20,
+                        fontSize: '10.5px',
+                        bgcolor: isFoodYes ? '#dcfce7' : '#fef3c7',
+                        color: isFoodYes ? '#15803d' : '#b45309',
+                        fontWeight: 700
+                    }}
+                />
+                {!isFoodYes ? (
+                    <Button
+                        size="small"
+                        variant="outlined"
+                        disabled={isBusy}
+                        onClick={() => handleUpdateFoodWilling(selectedReg._id, [player._id], 'Yes', String(player._id))}
+                        sx={{
+                            height: 22,
+                            minWidth: 0,
+                            px: 1,
+                            py: 0,
+                            fontSize: '10.5px',
+                            fontWeight: 700,
+                            textTransform: 'none',
+                            borderColor: '#16a34a',
+                            color: '#15803d',
+                            bgcolor: '#ffffff',
+                            '&:hover': { bgcolor: '#dcfce7', borderColor: '#15803d' }
+                        }}
+                    >
+                        {isBusy ? 'Saving...' : 'Change to Yes'}
+                    </Button>
+                ) : !isPaidFood ? (
+                    <Button
+                        size="small"
+                        variant="text"
+                        disabled={isBusy}
+                        onClick={() => handleUpdateFoodWilling(selectedReg._id, [player._id], 'No', String(player._id))}
+                        sx={{
+                            height: 22,
+                            minWidth: 0,
+                            px: 0.75,
+                            py: 0,
+                            fontSize: '10.5px',
+                            fontWeight: 600,
+                            textTransform: 'none',
+                            color: '#64748b',
+                            '&:hover': { color: '#b45309', bgcolor: '#fef3c7' }
+                        }}
+                    >
+                        {isBusy ? 'Saving...' : 'Change to No'}
+                    </Button>
+                ) : null}
+            </Box>
+        );
     };
 
     const handleChangePage = (event, newPage) => {
@@ -304,19 +431,62 @@ const Dashboard = () => {
                 ))}
             </Box>
 
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, flexWrap: 'wrap', gap: 1.5 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, flexWrap: 'wrap', gap: 1.5 }}>
                 <AnimatedText direction="down" whileInView>
                     <Typography variant="h5" sx={{ color: '#0b5299', fontWeight: '700', fontSize: { xs: '1.1rem', sm: '1.4rem', md: '1.8rem' } }}>
                         Registered Teams Overview
                     </Typography>
                 </AnimatedText>
 
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2, flexWrap: 'wrap' }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2, flexWrap: 'wrap', width: { xs: '100%', md: 'auto' }, justifyContent: { xs: 'space-between', md: 'flex-end' } }}>
+                    <TextField
+                        size="small"
+                        placeholder="Search university or contact..."
+                        value={teamSearchQuery}
+                        onChange={(e) => {
+                            setTeamSearchQuery(e.target.value);
+                            setPage(0);
+                        }}
+                        sx={{
+                            width: { xs: '100%', sm: 250, md: 280 },
+                            bgcolor: '#ffffff',
+                            '& .MuiOutlinedInput-root': {
+                                borderRadius: 2,
+                                minHeight: '36px',
+                                fontSize: '13px'
+                            }
+                        }}
+                        slotProps={{
+                            input: {
+                                startAdornment: (
+                                    <InputAdornment position="start">
+                                        <SearchIcon sx={{ fontSize: 18, color: '#64748b' }} />
+                                    </InputAdornment>
+                                ),
+                                endAdornment: teamSearchQuery ? (
+                                    <InputAdornment position="end">
+                                        <IconButton
+                                            size="small"
+                                            aria-label="Clear search"
+                                            onClick={() => {
+                                                setTeamSearchQuery('');
+                                                setPage(0);
+                                            }}
+                                            edge="end"
+                                        >
+                                            <ClearIcon sx={{ fontSize: 16 }} />
+                                        </IconButton>
+                                    </InputAdornment>
+                                ) : null
+                            }
+                        }}
+                    />
+
                     {/* Excel Download Button */}
                     <Button
                         size="small"
                         variant="outlined"
-                        onClick={() => exportTeamsToExcel(registrations)}
+                        onClick={() => exportTeamsToExcel(sortedRegistrations)}
                         startIcon={<TableChartIcon sx={{ fontSize: '18px !important', color: '#107c41' }} />}
                         sx={{
                             textTransform: 'none',
@@ -343,7 +513,7 @@ const Dashboard = () => {
                     <Button
                         size="small"
                         variant="outlined"
-                        onClick={() => exportTeamsToPDF(registrations, { totalTeams, totalPlayers })}
+                        onClick={() => exportTeamsToPDF(sortedRegistrations, { totalTeams, totalPlayers })}
                         startIcon={<PictureAsPdfIcon sx={{ fontSize: '18px !important', color: '#dc2626' }} />}
                         sx={{
                             textTransform: 'none',
@@ -413,9 +583,13 @@ const Dashboard = () => {
             <Paper sx={{ boxShadow: '0 4px 12px rgba(0,0,0,0.05)', borderRadius: 2, overflow: 'hidden', width: '100%' }}>
                 {teamsViewMode === 'cards' ? (
                     <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
-                        {registrations.length === 0 ? (
+                        {filteredRegistrations.length === 0 ? (
                             <Box sx={{ py: 6, textAlign: 'center', color: '#64748b' }}>
-                                <Typography>No registrations found yet.</Typography>
+                                <Typography>
+                                    {teamSearchQuery.trim()
+                                        ? `No teams matching "${teamSearchQuery.trim()}".`
+                                        : 'No registrations found yet.'}
+                                </Typography>
                             </Box>
                         ) : (
                             <Box 
@@ -427,7 +601,7 @@ const Dashboard = () => {
                                     minWidth: 0
                                 }}
                             >
-                                {registrations
+                                {filteredRegistrations
                                     .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
                                     .map((reg, index) => (
                                         <AnimatedCard key={reg._id} delay={Math.min(index * 0.04, 0.25)} style={{ height: '100%', width: '100%' }}>
@@ -540,14 +714,16 @@ const Dashboard = () => {
                                 </TableRow>
                             </TableHead>
                             <TableBody>
-                                {registrations.length === 0 ? (
+                                {filteredRegistrations.length === 0 ? (
                                     <TableRow>
                                         <TableCell colSpan={7} align="center" sx={{ py: 3, color: '#64748b' }}>
-                                            No registrations found yet.
+                                            {teamSearchQuery.trim()
+                                                ? `No teams matching "${teamSearchQuery.trim()}".`
+                                                : 'No registrations found yet.'}
                                         </TableCell>
                                     </TableRow>
                                 ) : (
-                                    registrations
+                                    filteredRegistrations
                                         .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
                                         .map((reg, index) => (
                                             <TableRow key={reg._id} sx={{ '&:last-child td, &:last-child th': { border: 0 } }}>
@@ -572,7 +748,7 @@ const Dashboard = () => {
                 <TablePagination
                     rowsPerPageOptions={[5, 10, 25]}
                     component="div"
-                    count={registrations.length}
+                    count={filteredRegistrations.length}
                     rowsPerPage={rowsPerPage}
                     page={page}
                     onPageChange={handleChangePage}
@@ -769,7 +945,38 @@ const Dashboard = () => {
                                     Players List ({selectedReg.players?.length || 0})
                                 </Typography>
                                 {selectedReg.players && selectedReg.players.length > 0 && (
-                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, bgcolor: '#f1f5f9', p: 0.4, borderRadius: 2 }}>
+                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                                        {(() => {
+                                            const noFoodIds = selectedReg.players
+                                                .filter(p => String(p.foodWilling || '').trim().toLowerCase() !== 'yes')
+                                                .map(p => p._id)
+                                                .filter(Boolean);
+                                            if (noFoodIds.length === 0) return null;
+                                            return (
+                                                <Button
+                                                    size="small"
+                                                    variant="outlined"
+                                                    startIcon={<RestaurantIcon sx={{ fontSize: '15px !important' }} />}
+                                                    disabled={updatingFoodKey === 'ALL'}
+                                                    onClick={() => handleUpdateFoodWilling(selectedReg._id, noFoodIds, 'Yes', 'ALL')}
+                                                    sx={{
+                                                        height: 30,
+                                                        fontSize: '12px',
+                                                        fontWeight: 700,
+                                                        textTransform: 'none',
+                                                        borderColor: '#16a34a',
+                                                        color: '#15803d',
+                                                        bgcolor: '#f0fdf4',
+                                                        borderRadius: 1.5,
+                                                        px: 1.25,
+                                                        '&:hover': { bgcolor: '#dcfce7', borderColor: '#15803d' }
+                                                    }}
+                                                >
+                                                    {updatingFoodKey === 'ALL' ? 'Updating...' : `Set All Food: Yes (${noFoodIds.length})`}
+                                                </Button>
+                                            );
+                                        })()}
+                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, bgcolor: '#f1f5f9', p: 0.4, borderRadius: 2 }}>
                                         <Tooltip title="Cards View">
                                             <IconButton
                                                 size="small"
@@ -808,6 +1015,7 @@ const Dashboard = () => {
                                                 <TableRowsRoundedIcon sx={{ fontSize: 18 }} />
                                             </IconButton>
                                         </Tooltip>
+                                        </Box>
                                     </Box>
                                 )}
                             </Box>
@@ -883,6 +1091,10 @@ const Dashboard = () => {
                                                             }}
                                                         />
                                                     </Box>
+                                                    <Box sx={{ gridColumn: 'span 2' }}>
+                                                        <Typography variant="caption" sx={{ color: '#64748b', display: 'block', fontSize: '11px', mb: 0.25 }}>Food</Typography>
+                                                        {renderPlayerFoodControl(player, false)}
+                                                    </Box>
                                                     <Box>
                                                         <Typography variant="caption" sx={{ color: '#64748b', display: 'block', fontSize: '11px' }}>Arrival</Typography>
                                                         <Typography sx={{ fontWeight: 500, color: '#334155', fontSize: '12px' }}>
@@ -938,6 +1150,7 @@ const Dashboard = () => {
                                                         <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: 700 }}>Arrival</TableCell>
                                                         <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: 700 }}>Departure</TableCell>
                                                         <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: 700 }}>Accommodation</TableCell>
+                                                        <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: 700 }}>Food</TableCell>
                                                     </TableRow>
                                                 </TableHead>
                                                 <TableBody>
@@ -960,6 +1173,9 @@ const Dashboard = () => {
                                                             <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatDateDDMMYYYY(player.arrivalDate)} <br /> <small>{player.arrivalTime}</small></TableCell>
                                                             <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatDateDDMMYYYY(player.departureDate)} <br /> <small>{player.departureTime}</small></TableCell>
                                                             <TableCell sx={{ whiteSpace: 'nowrap' }}>{player.accommodation}</TableCell>
+                                                            <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                                                                {renderPlayerFoodControl(player, true)}
+                                                            </TableCell>
                                                         </TableRow>
                                                         );
                                                     })}

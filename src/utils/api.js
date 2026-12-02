@@ -174,6 +174,12 @@ export const registrationAPI = {
             body: JSON.stringify(data),
         }, true),
 
+    updateFoodWilling: (registrationId, data) =>
+        apiFetch(`/registration/${encodeURIComponent(registrationId)}/food-willing`, {
+            method: 'PUT',
+            body: JSON.stringify(data),
+        }, true),
+
     payCautionDeposit: (data) =>
         apiFetch('/registration/caution-deposit', {
             method: 'PUT',
