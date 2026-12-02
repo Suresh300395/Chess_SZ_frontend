@@ -8,7 +8,7 @@ import io from 'socket.io-client';
 import { registrationAPI, paymentAPI, SOCKET_URL } from '../../utils/api';
 import { computePaidFoodTotals } from '../../utils/paymentSummary';
 import { AnimatedText } from '../animations';
-import { AdminMetricCardGrid, FoodCollectionCardGrid } from './common/FoodMetricsCards';
+import { FoodCollectionCardGrid } from './common/FoodMetricsCards';
 import EnrollmentGrowthChart from './common/EnrollmentGrowthChart';
 import FoodTokenCollectionSplit from './common/FoodTokenCollectionSplit';
 
@@ -178,8 +178,7 @@ const Dashboard = () => {
                 </Button>
             </Box>
 
-            <AdminMetricCardGrid cards={overviewCards} lgCols={2} baseDelay={0} mb={3} />
-            <FoodCollectionCardGrid metrics={foodMetrics} baseDelay={0.14} mb={3} />
+            <FoodCollectionCardGrid leadingCards={overviewCards} metrics={foodMetrics} lgCols={5} baseDelay={0} mb={3} />
             <Box
                 sx={{
                     display: 'grid',

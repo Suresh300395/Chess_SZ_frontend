@@ -5,158 +5,167 @@ import StorefrontIcon from '@mui/icons-material/Storefront';
 import CreditCardIcon from '@mui/icons-material/CreditCard';
 import { AnimatedCard } from '../../animations';
 
-export const AdminMetricCardGrid = ({ cards = [], lgCols = 3, baseDelay = 0, mb = 3 }) => (
-    <Box
-        sx={{
-            display: 'grid',
-            gridTemplateColumns: {
-                xs: 'minmax(0, 1fr)',
-                sm: 'repeat(2, minmax(0, 1fr))',
-                lg: `repeat(${lgCols}, minmax(0, 1fr))`
-            },
-            gap: { xs: 1.5, sm: 2, lg: 2.5 },
-            width: '100%',
-            maxWidth: '100%',
-            minWidth: 0,
-            boxSizing: 'border-box',
-            mb
-        }}
-    >
-        {cards.map((stat, index) => (
-            <AnimatedCard key={stat.title} delay={baseDelay + index * 0.07} style={{ height: '100%', width: '100%', minWidth: 0 }}>
-                <Card
-                    sx={{
-                        position: 'relative',
-                        overflow: 'hidden',
-                        borderRadius: '16px',
-                        background: stat.bgGradient,
-                        border: `1px solid ${stat.borderColor}`,
-                        boxShadow: '0 2px 12px rgba(15, 23, 42, 0.04)',
-                        transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
-                        height: '100%',
-                        width: '100%',
-                        minWidth: 0,
-                        p: '0 !important',
-                        boxSizing: 'border-box',
-                        '&:hover': {
-                            transform: 'translateY(-3px)',
-                            boxShadow: '0 10px 24px rgba(15, 23, 42, 0.08)',
-                            borderColor: stat.hoverBorder
-                        }
-                    }}
-                >
-                    <Box
+export const AdminMetricCardGrid = ({ cards = [], lgCols = 3, baseDelay = 0, mb = 3 }) => {
+    const isDense = lgCols >= 5;
+    return (
+        <Box
+            sx={{
+                display: 'grid',
+                gridTemplateColumns: {
+                    xs: 'minmax(0, 1fr)',
+                    sm: 'repeat(2, minmax(0, 1fr))',
+                    md: isDense ? 'repeat(3, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))',
+                    lg: `repeat(${lgCols}, minmax(0, 1fr))`
+                },
+                gap: isDense ? { xs: 1.5, sm: 2, lg: 1.5, xl: 2 } : { xs: 1.5, sm: 2, lg: 2.5 },
+                width: '100%',
+                maxWidth: '100%',
+                minWidth: 0,
+                boxSizing: 'border-box',
+                mb
+            }}
+        >
+            {cards.map((stat, index) => (
+                <AnimatedCard key={stat.title} delay={baseDelay + index * 0.06} style={{ height: '100%', width: '100%', minWidth: 0 }}>
+                    <Card
                         sx={{
-                            position: 'absolute',
-                            right: -8,
-                            bottom: -8,
-                            opacity: 0.04,
-                            pointerEvents: 'none',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center'
-                        }}
-                    >
-                        {stat.bgIcon}
-                    </Box>
-
-                    <CardContent
-                        sx={{
-                            p: { xs: 2, sm: 2.25 },
-                            '&:last-child': { pb: { xs: 2, sm: 2.25 } },
-                            height: '100%',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            justifyContent: 'space-between',
-                            boxSizing: 'border-box',
                             position: 'relative',
-                            zIndex: 1
+                            overflow: 'hidden',
+                            borderRadius: '16px',
+                            background: stat.bgGradient,
+                            border: `1px solid ${stat.borderColor}`,
+                            boxShadow: '0 2px 12px rgba(15, 23, 42, 0.04)',
+                            transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+                            height: '100%',
+                            width: '100%',
+                            minWidth: 0,
+                            p: '0 !important',
+                            boxSizing: 'border-box',
+                            '&:hover': {
+                                transform: 'translateY(-3px)',
+                                boxShadow: '0 10px 24px rgba(15, 23, 42, 0.08)',
+                                borderColor: stat.hoverBorder
+                            }
                         }}
                     >
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1, mb: 1.25 }}>
+                        <Box
+                            sx={{
+                                position: 'absolute',
+                                right: -8,
+                                bottom: -8,
+                                opacity: 0.04,
+                                pointerEvents: 'none',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center'
+                            }}
+                        >
+                            {stat.bgIcon}
+                        </Box>
+
+                        <CardContent
+                            sx={{
+                                p: isDense ? { xs: 2, lg: 1.5, xl: 2 } : { xs: 2, sm: 2.25 },
+                                '&:last-child': { pb: isDense ? { xs: 2, lg: 1.5, xl: 2 } : { xs: 2, sm: 2.25 } },
+                                height: '100%',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                justifyContent: 'space-between',
+                                boxSizing: 'border-box',
+                                position: 'relative',
+                                zIndex: 1
+                            }}
+                        >
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 0.75, mb: 1.15 }}>
+                                <Typography
+                                    variant="caption"
+                                    sx={{
+                                        color: '#64748b',
+                                        fontWeight: 700,
+                                        fontSize: isDense ? { xs: '0.72rem', lg: '0.65rem', xl: '0.72rem' } : '0.74rem',
+                                        letterSpacing: '0.35px',
+                                        textTransform: 'uppercase',
+                                        lineHeight: 1.25,
+                                        minWidth: 0,
+                                        wordBreak: 'break-word'
+                                    }}
+                                >
+                                    {stat.title}
+                                </Typography>
+                                <Chip
+                                    label={stat.badge}
+                                    size="small"
+                                    sx={{
+                                        bgcolor: stat.badgeBg,
+                                        color: stat.badgeColor,
+                                        fontWeight: 600,
+                                        fontSize: isDense ? { xs: '0.7rem', lg: '0.62rem', xl: '0.68rem' } : '0.72rem',
+                                        height: isDense ? { xs: 22, lg: 20, xl: 22 } : 22,
+                                        borderRadius: '6px',
+                                        flexShrink: 0,
+                                        '& .MuiChip-label': { px: isDense ? 0.75 : 1 }
+                                    }}
+                                />
+                            </Box>
+
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: isDense ? { xs: 1.5, lg: 1.1, xl: 1.5 } : { xs: 1.5, sm: 2 }, mb: 1.15, minWidth: 0 }}>
+                                <Box
+                                    sx={{
+                                        width: isDense ? { xs: 44, lg: 38, xl: 46 } : { xs: 46, sm: 52 },
+                                        height: isDense ? { xs: 44, lg: 38, xl: 46 } : { xs: 46, sm: 52 },
+                                        borderRadius: '12px',
+                                        background: stat.gradient,
+                                        boxShadow: `0 4px 12px ${stat.shadow}`,
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        flexShrink: 0,
+                                        transition: 'transform 0.2s',
+                                        '&:hover': { transform: 'scale(1.05)' }
+                                    }}
+                                >
+                                    {stat.icon}
+                                </Box>
+
+                                <Box sx={{ minWidth: 0, flex: 1 }}>
+                                    <Typography
+                                        sx={{
+                                            fontWeight: 800,
+                                            color: '#0f172a',
+                                            fontSize: isDense
+                                                ? { xs: '1.55rem', sm: '1.75rem', lg: '1.28rem', xl: '1.58rem' }
+                                                : { xs: '1.65rem', sm: '1.95rem', md: '2.05rem' },
+                                            lineHeight: 1.1,
+                                            whiteSpace: 'nowrap'
+                                        }}
+                                    >
+                                        {stat.count}
+                                    </Typography>
+                                </Box>
+                            </Box>
+
                             <Typography
                                 variant="caption"
                                 sx={{
-                                    color: '#64748b',
-                                    fontWeight: 700,
-                                    fontSize: '0.74rem',
-                                    letterSpacing: '0.4px',
-                                    textTransform: 'uppercase',
-                                    lineHeight: 1.3,
-                                    minWidth: 0,
-                                    wordBreak: 'break-word'
+                                    color: '#94a3b8',
+                                    fontSize: isDense ? { xs: '0.78rem', lg: '0.68rem', xl: '0.75rem' } : '0.8rem',
+                                    fontWeight: 500,
+                                    display: 'block',
+                                    lineHeight: 1.3
                                 }}
                             >
-                                {stat.title}
+                                {stat.subtitle}
                             </Typography>
-                            <Chip
-                                label={stat.badge}
-                                size="small"
-                                sx={{
-                                    bgcolor: stat.badgeBg,
-                                    color: stat.badgeColor,
-                                    fontWeight: 600,
-                                    fontSize: '0.72rem',
-                                    height: '22px',
-                                    borderRadius: '6px',
-                                    flexShrink: 0
-                                }}
-                            />
-                        </Box>
+                        </CardContent>
+                    </Card>
+                </AnimatedCard>
+            ))}
+        </Box>
+    );
+};
 
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1.5, sm: 2 }, mb: 1.25, minWidth: 0 }}>
-                            <Box
-                                sx={{
-                                    width: { xs: 46, sm: 52 },
-                                    height: { xs: 46, sm: 52 },
-                                    borderRadius: '12px',
-                                    background: stat.gradient,
-                                    boxShadow: `0 4px 12px ${stat.shadow}`,
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    flexShrink: 0,
-                                    transition: 'transform 0.2s',
-                                    '&:hover': { transform: 'scale(1.05)' }
-                                }}
-                            >
-                                {stat.icon}
-                            </Box>
-
-                            <Box sx={{ minWidth: 0, flex: 1 }}>
-                                <Typography
-                                    sx={{
-                                        fontWeight: 800,
-                                        color: '#0f172a',
-                                        fontSize: { xs: '1.65rem', sm: '1.95rem', md: '2.05rem' },
-                                        lineHeight: 1.1
-                                    }}
-                                >
-                                    {stat.count}
-                                </Typography>
-                            </Box>
-                        </Box>
-
-                        <Typography
-                            variant="caption"
-                            sx={{
-                                color: '#94a3b8',
-                                fontSize: '0.8rem',
-                                fontWeight: 500,
-                                display: 'block'
-                            }}
-                        >
-                            {stat.subtitle}
-                        </Typography>
-                    </CardContent>
-                </Card>
-            </AnimatedCard>
-        ))}
-    </Box>
-);
-
-export const FoodCollectionCardGrid = ({ metrics = {}, baseDelay = 0.14, mb = 3 }) => {
-    const cards = [
+export const FoodCollectionCardGrid = ({ leadingCards = [], metrics = {}, lgCols = 3, baseDelay = 0.14, mb = 3 }) => {
+    const foodCards = [
         {
             title: 'Food Token Total Collected (Offline + Online)',
             count: `₹${(Number(metrics.combinedPaidTotal) || 0).toLocaleString('en-IN')}`,
@@ -204,5 +213,5 @@ export const FoodCollectionCardGrid = ({ metrics = {}, baseDelay = 0.14, mb = 3 
         }
     ];
 
-    return <AdminMetricCardGrid cards={cards} lgCols={3} baseDelay={baseDelay} mb={mb} />;
+    return <AdminMetricCardGrid cards={[...leadingCards, ...foodCards]} lgCols={lgCols} baseDelay={baseDelay} mb={mb} />;
 };
