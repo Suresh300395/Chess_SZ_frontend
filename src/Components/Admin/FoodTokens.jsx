@@ -225,6 +225,8 @@ const FoodTokens = () => {
     const [selectedPeopleRefs, setSelectedPeopleRefs] = useState([]);
     const [expandedUniversity, setExpandedUniversity] = useState(undefined);
     const [paymentFilter, setPaymentFilter] = useState('ALL'); // 'ALL' | 'OFFLINE' | 'OFFLINE_PENDING'
+    const [univPage, setUnivPage] = useState(0);
+    const [univRowsPerPage, setUnivRowsPerPage] = useState(10);
     const [confirmingPaymentRef, setConfirmingPaymentRef] = useState(null);
     const [generatingPlayerTokensRef, setGeneratingPlayerTokensRef] = useState(null);
     const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
@@ -674,8 +676,18 @@ const FoodTokens = () => {
         ));
     }, [filteredPeopleList]);
 
+    const safeUnivPage = useMemo(() => {
+        const maxPage = Math.max(0, Math.ceil(universityGroups.length / univRowsPerPage) - 1);
+        return Math.min(univPage, maxPage);
+    }, [universityGroups.length, univPage, univRowsPerPage]);
+
+    const paginatedUniversityGroups = useMemo(() => {
+        const start = safeUnivPage * univRowsPerPage;
+        return universityGroups.slice(start, start + univRowsPerPage);
+    }, [universityGroups, safeUnivPage, univRowsPerPage]);
+
     const activeExpandedUniversity = expandedUniversity === undefined
-        ? (universityGroups[0]?.universityName ?? null)
+        ? (paginatedUniversityGroups[0]?.universityName ?? null)
         : expandedUniversity;
 
     const handleConfirmOfflinePayment = async (person) => {
@@ -1842,7 +1854,10 @@ const FoodTokens = () => {
                                 size="small"
                                 placeholder="Search by name, mobile, university..."
                                 value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
+                                onChange={(e) => {
+                                    setSearchQuery(e.target.value);
+                                    setUnivPage(0);
+                                }}
                                 slotProps={{
                                     input: {
                                         startAdornment: (
@@ -1854,7 +1869,10 @@ const FoodTokens = () => {
                                             <InputAdornment position="end">
                                                 <IconButton
                                                     size="small"
-                                                    onClick={() => setSearchQuery('')}
+                                                    onClick={() => {
+                                                        setSearchQuery('');
+                                                        setUnivPage(0);
+                                                    }}
                                                     edge="end"
                                                 >
                                                     <CancelIcon fontSize="small" sx={{ color: '#94a3b8' }} />
@@ -1872,7 +1890,10 @@ const FoodTokens = () => {
                                     size="small"
                                     clickable
                                     label={`All Food-Opted (${peopleList.length})`}
-                                    onClick={() => setPaymentFilter('ALL')}
+                                    onClick={() => {
+                                        setPaymentFilter('ALL');
+                                        setUnivPage(0);
+                                    }}
                                     sx={{
                                         fontWeight: 700,
                                         fontSize: '12px',
@@ -1885,7 +1906,10 @@ const FoodTokens = () => {
                                     clickable
                                     icon={<StorefrontIcon sx={{ fontSize: '15px !important', color: paymentFilter === 'OFFLINE' ? '#ffffff !important' : '#b45309 !important' }} />}
                                     label={`Offline Mode (${offlineCounts.totalOffline})`}
-                                    onClick={() => setPaymentFilter('OFFLINE')}
+                                    onClick={() => {
+                                        setPaymentFilter('OFFLINE');
+                                        setUnivPage(0);
+                                    }}
                                     sx={{
                                         fontWeight: 700,
                                         fontSize: '12px',
@@ -1899,7 +1923,10 @@ const FoodTokens = () => {
                                     clickable
                                     icon={<PaymentsIcon sx={{ fontSize: '15px !important', color: paymentFilter === 'OFFLINE_PENDING' ? '#ffffff !important' : '#b45309 !important' }} />}
                                     label={`Offline Pending (${offlineCounts.pendingOffline})`}
-                                    onClick={() => setPaymentFilter('OFFLINE_PENDING')}
+                                    onClick={() => {
+                                        setPaymentFilter('OFFLINE_PENDING');
+                                        setUnivPage(0);
+                                    }}
                                     sx={{
                                         fontWeight: 700,
                                         fontSize: '12px',
@@ -2045,7 +2072,7 @@ const FoodTokens = () => {
 
                                     {/* University-wise Groups */}
                                     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                        {universityGroups.map((group) => {
+                                        {paginatedUniversityGroups.map((group) => {
                                             const isExpanded = activeExpandedUniversity === group.universityName;
                                             const groupEligible = group.people.filter(
                                                 p => p.hasDepartureDate !== false && Boolean(p.departureDate && p.departureDate.trim())
@@ -2331,6 +2358,51 @@ const FoodTokens = () => {
                                             );
                                         })}
                                     </Box>
+
+                                    <TablePagination
+                                        rowsPerPageOptions={[5, 10, 25, 50]}
+                                        component="div"
+                                        count={universityGroups.length}
+                                        rowsPerPage={univRowsPerPage}
+                                        page={safeUnivPage}
+                                        onPageChange={(event, newPage) => {
+                                            setUnivPage(newPage);
+                                            setExpandedUniversity(undefined);
+                                        }}
+                                        onRowsPerPageChange={(event) => {
+                                            setUnivRowsPerPage(parseInt(event.target.value, 10));
+                                            setUnivPage(0);
+                                            setExpandedUniversity(undefined);
+                                        }}
+                                        labelRowsPerPage={
+                                            <Box component="span" sx={{ fontSize: 'inherit' }}>
+                                                <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Universities per page:</Box>
+                                                <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>Per page:</Box>
+                                            </Box>
+                                        }
+                                        sx={{
+                                            mt: 1.5,
+                                            borderTop: '1px solid #f1f5f9',
+                                            '& .MuiTablePagination-toolbar': {
+                                                px: { xs: 0.5, sm: 1.5 },
+                                                minHeight: { xs: 46, sm: 50 },
+                                                flexWrap: 'wrap',
+                                                justifyContent: { xs: 'space-between', sm: 'flex-end' },
+                                                gap: { xs: 0.5, sm: 1 }
+                                            },
+                                            '& .MuiTablePagination-selectLabel': {
+                                                m: 0,
+                                                fontSize: { xs: '12px', sm: '13px' },
+                                                color: '#64748b'
+                                            },
+                                            '& .MuiTablePagination-displayedRows': {
+                                                m: { xs: '0 4px', sm: '0 12px' },
+                                                fontSize: { xs: '12px', sm: '13px' },
+                                                color: '#334155',
+                                                fontWeight: 600
+                                            }
+                                        }}
+                                    />
                                 </Box>
                             )}
                         </Paper>
