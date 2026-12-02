@@ -39,7 +39,6 @@ import { registrationAPI, SOCKET_URL } from '../../utils/api';
 import { formatDateDDMMYYYY } from '../../utils/dateUtils';
 import { exportTeamsToExcel, exportTeamsToPDF, exportSingleTeamToPDF } from '../../utils/exportUtils';
 import { AnimatedCard, AnimatedText } from '../animations';
-import EnrollmentGrowthChart from './common/EnrollmentGrowthChart';
 
 const isPlayerRegistered = (player) => Boolean(
     player?.mobileNo &&
@@ -315,8 +314,6 @@ const Reports = () => {
                 </Box>
             ) : (
                 <>
-                    <EnrollmentGrowthChart registrations={registrations} />
-
                     {/* Registered Teams Overview */}
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, flexWrap: 'wrap', gap: 1.5 }}>
                         <AnimatedText direction="down" whileInView>

@@ -174,9 +174,9 @@ const EnrollmentGrowthChart = ({ registrations = [] }) => {
     }, [filteredRegs, viewMode, fromDate, toDate]);
 
     // SVG dimensions & scales
-    const width = 920;
-    const height = 300;
-    const pad = { top: 20, right: 24, bottom: 38, left: 46 };
+    const width = 640;
+    const height = 275;
+    const pad = { top: 20, right: 20, bottom: 36, left: 42 };
     const innerW = width - pad.left - pad.right;
     const innerH = height - pad.top - pad.bottom;
     const baselineY = pad.top + innerH;
@@ -238,8 +238,13 @@ const EnrollmentGrowthChart = ({ registrations = [] }) => {
     return (
         <Paper
             sx={{
-                p: { xs: 2, sm: 2.75 },
-                mb: 4,
+                p: { xs: 2, sm: 2.5 },
+                height: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                boxSizing: 'border-box',
+                minWidth: 0,
                 borderRadius: 3.5,
                 border: '1px solid #e2e8f0',
                 bgcolor: '#ffffff',
@@ -251,9 +256,9 @@ const EnrollmentGrowthChart = ({ registrations = [] }) => {
                 sx={{
                     display: 'flex',
                     justifyContent: 'space-between',
-                    alignItems: { xs: 'flex-start', lg: 'center' },
-                    flexDirection: { xs: 'column', lg: 'row' },
-                    gap: 2,
+                    alignItems: 'flex-start',
+                    flexWrap: 'wrap',
+                    gap: 1.5,
                     mb: 2
                 }}
             >
@@ -309,7 +314,7 @@ const EnrollmentGrowthChart = ({ registrations = [] }) => {
                 </Box>
 
                 {/* Controls: Date Wise / Time Wise & Date Pickers */}
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                     <TextField
                         type="date"
                         size="small"
@@ -320,7 +325,7 @@ const EnrollmentGrowthChart = ({ registrations = [] }) => {
                             setHoveredIndex(null);
                         }}
                         slotProps={{ inputLabel: { shrink: true } }}
-                        sx={{ width: 142, '& .MuiOutlinedInput-root': { borderRadius: 2, fontSize: '0.8rem' } }}
+                        sx={{ width: { xs: 132, sm: 134 }, '& .MuiOutlinedInput-root': { borderRadius: 2, fontSize: '0.78rem' } }}
                     />
                     <TextField
                         type="date"
@@ -332,7 +337,7 @@ const EnrollmentGrowthChart = ({ registrations = [] }) => {
                             setHoveredIndex(null);
                         }}
                         slotProps={{ inputLabel: { shrink: true } }}
-                        sx={{ width: 142, '& .MuiOutlinedInput-root': { borderRadius: 2, fontSize: '0.8rem' } }}
+                        sx={{ width: { xs: 132, sm: 134 }, '& .MuiOutlinedInput-root': { borderRadius: 2, fontSize: '0.78rem' } }}
                     />
 
                     <Box
@@ -384,7 +389,7 @@ const EnrollmentGrowthChart = ({ registrations = [] }) => {
 
             {/* Interactive SVG Spline Area Chart */}
             <Box sx={{ position: 'relative', width: '100%', overflowX: 'auto' }}>
-                <Box sx={{ minWidth: 560, position: 'relative' }}>
+                <Box sx={{ minWidth: { xs: 420, md: 0 }, width: '100%', position: 'relative' }}>
                     <svg
                         ref={svgRef}
                         viewBox={`0 0 ${width} ${height}`}
