@@ -8,7 +8,8 @@ import {
     Dialog,
     DialogTitle,
     DialogContent,
-    DialogActions
+    DialogActions,
+    Chip
 } from '@mui/material';
 import ClearIcon from '@mui/icons-material/Clear';
 import PrintIcon from '@mui/icons-material/Print';
@@ -88,6 +89,11 @@ const CautionDepositReceiptModal = ({
         : new Date().toLocaleDateString('en-US');
 
     const amountWords = getAmountInWords(amount);
+
+    const rawRefundStatus = String(receiptData.refundStatus || receiptData.deposit?.refundStatus || '').trim().toLowerCase();
+    const isRefunded = rawRefundStatus === 'refunded' || rawRefundStatus === 'refund completed';
+    const rawRefundedAt = receiptData.refundedAt || receiptData.deposit?.refundedAt;
+    const refundedDateStr = rawRefundedAt ? new Date(rawRefundedAt).toLocaleDateString('en-US') : '';
 
     const handlePrint = () => {
         window.print();
@@ -240,9 +246,26 @@ const CautionDepositReceiptModal = ({
                                 {/* Mint Green Amount Card */}
                                 <Box sx={{ bgcolor: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: 2.5, p: 1.6, px: 2, width: '100%', boxSizing: 'border-box' }}>
                                     <Typography sx={{ fontSize: '11.5px', color: '#64748b', fontWeight: 600 }}>Amount Received</Typography>
-                                    <Typography sx={{ fontSize: { xs: '1.9rem', sm: '2.25rem' }, fontWeight: 900, color: '#059669', lineHeight: 1.15, my: 0.35 }}>
-                                        ₹{amount.toLocaleString('en-IN')}
-                                    </Typography>
+                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', my: 0.35 }}>
+                                        <Typography sx={{ fontSize: { xs: '1.9rem', sm: '2.25rem' }, fontWeight: 900, color: '#059669', lineHeight: 1.15 }}>
+                                            ₹{amount.toLocaleString('en-IN')}
+                                        </Typography>
+                                        {isRefunded && (
+                                            <Chip
+                                                label="Refunded"
+                                                size="small"
+                                                sx={{
+                                                    bgcolor: '#e0f2fe',
+                                                    color: '#0369a1',
+                                                    border: '1px solid #7dd3fc',
+                                                    fontWeight: 800,
+                                                    fontSize: '0.82rem',
+                                                    height: 26,
+                                                    px: 0.5
+                                                }}
+                                            />
+                                        )}
+                                    </Box>
                                     <Divider sx={{ my: 0.8, borderColor: '#bbf7d0' }} />
                                     <Typography sx={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Amount in Words</Typography>
                                     <Typography sx={{ fontWeight: 800, color: '#0f172a', fontSize: '12.5px' }}>
@@ -272,18 +295,26 @@ const CautionDepositReceiptModal = ({
                             display: 'flex',
                             alignItems: 'center',
                             gap: 1.25,
-                            bgcolor: '#fffbeb',
-                            border: '1px solid #fde68a',
+                            bgcolor: isRefunded ? '#f0f9ff' : '#fffbeb',
+                            border: isRefunded ? '1px solid #bae6fd' : '1px solid #fde68a',
                             borderRadius: 1.75,
                             p: 1.1,
                             px: 1.75,
                             mb: 1.75
                         }}>
-                            <Box sx={{ width: 22, height: 22, borderRadius: '50%', bgcolor: '#ea580c', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: '#ffffff', fontWeight: 900, fontSize: '12px' }}>
-                                !
+                            <Box sx={{ width: 22, height: 22, borderRadius: '50%', bgcolor: isRefunded ? '#0284c7' : '#ea580c', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: '#ffffff', fontWeight: 900, fontSize: '12px' }}>
+                                {isRefunded ? '✓' : '!'}
                             </Box>
                             <Typography sx={{ fontSize: '12px', color: '#334155' }}>
-                                <strong style={{ color: '#c2410c' }}>Note:</strong> Refundable at checkout upon hostel room clearance and key return.
+                                {isRefunded ? (
+                                    <>
+                                        <strong style={{ color: '#0369a1' }}>Refund Completed:</strong> Caution deposit has been refunded{refundedDateStr ? ` on ${refundedDateStr}` : ''}.
+                                    </>
+                                ) : (
+                                    <>
+                                        <strong style={{ color: '#c2410c' }}>Note:</strong> Refundable at checkout upon hostel room clearance and key return.
+                                    </>
+                                )}
                             </Typography>
                         </Box>
 

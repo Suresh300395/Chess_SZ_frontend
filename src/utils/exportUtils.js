@@ -902,6 +902,9 @@ export const downloadCautionDepositPDF = async (data) => {
   const paymentMode = data.paymentMode || 'Cash';
   const receiptDate = data.paidAt ? new Date(data.paidAt).toLocaleDateString('en-US') : new Date().toLocaleDateString('en-US');
   const amountWords = getAmountInWords(amount);
+  const rawRefundStatus = String(data.refundStatus || '').trim().toLowerCase();
+  const isRefunded = rawRefundStatus === 'refunded' || rawRefundStatus === 'refund completed';
+  const refundedDateStr = data.refundedAt ? new Date(data.refundedAt).toLocaleDateString('en-US') : '';
 
   // Load logo as base64 for seamless canvas rendering
   const logoUrl = getAssetUrl('ADITYA LOGO2.png');
@@ -1027,8 +1030,11 @@ export const downloadCautionDepositPDF = async (data) => {
           <!-- Mint Green Amount Card -->
           <div style="background: #f0fdf4; border: 1.5px solid #86efac; border-radius: 9px; padding: 11px 15px; box-sizing: border-box;">
             <div style="font-size: 10.5px; color: #64748b; font-weight: 600;">Amount Received</div>
-            <div style="font-size: 30px; font-weight: 900; color: #059669; line-height: 1.15; margin: 3px 0 5px;">
-              ₹${amount.toLocaleString('en-IN')}
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 3px 0 5px;">
+              <span style="font-size: 30px; font-weight: 900; color: #059669; line-height: 1.15;">
+                ₹${amount.toLocaleString('en-IN')}
+              </span>
+              ${isRefunded ? `<span style="background: #e0f2fe; color: #0369a1; border: 1px solid #7dd3fc; font-weight: 800; font-size: 11.5px; padding: 3px 10px; border-radius: 999px; line-height: 1.2;">Refunded</span>` : ''}
             </div>
             <div style="border-top: 1px solid #bbf7d0; margin: 5px 0;"></div>
             <div style="font-size: 10px; color: #64748b; font-weight: 600;">Amount in Words</div>
@@ -1055,12 +1061,14 @@ export const downloadCautionDepositPDF = async (data) => {
       <div style="border-top: 1px solid #e2e8f0; margin: 10px 0;"></div>
 
       <!-- Note Banner -->
-      <div style="display: flex; align-items: center; gap: 8px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 7px 12px; margin-bottom: 12px;">
-        <div style="width: 18px; height: 18px; border-radius: 50%; background: #ea580c; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: #ffffff; font-weight: 900; font-size: 10.5px;">
-          !
+      <div style="display: flex; align-items: center; gap: 8px; background: ${isRefunded ? '#f0f9ff' : '#fffbeb'}; border: 1px solid ${isRefunded ? '#bae6fd' : '#fde68a'}; border-radius: 6px; padding: 7px 12px; margin-bottom: 12px;">
+        <div style="width: 18px; height: 18px; border-radius: 50%; background: ${isRefunded ? '#0284c7' : '#ea580c'}; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: #ffffff; font-weight: 900; font-size: 10.5px;">
+          ${isRefunded ? '✓' : '!'}
         </div>
         <div style="font-size: 11px; color: #334155;">
-          <strong style="color: #c2410c;">Note:</strong> Refundable at checkout upon hostel room clearance and key return.
+          ${isRefunded
+            ? `<strong style="color: #0369a1;">Refund Completed:</strong> Caution deposit has been refunded${refundedDateStr ? ` on ${refundedDateStr}` : ''}.`
+            : `<strong style="color: #c2410c;">Note:</strong> Refundable at checkout upon hostel room clearance and key return.`}
         </div>
       </div>
 

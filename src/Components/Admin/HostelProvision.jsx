@@ -4293,6 +4293,8 @@ const HostelProvision = () => {
                     receiptNo: cautionDepositData?.receiptNo || 'CD-MANUAL',
                     paidAt: cautionDepositData?.paidAt,
                     collectedBy: cautionDepositData?.collectedBy,
+                    refundStatus: cautionDepositData?.refundStatus,
+                    refundedAt: cautionDepositData?.refundedAt,
                     universityName: cautionDepositData?.universityName || bulkSelectedUniversity || 'Aditya University'
                 }}
             />

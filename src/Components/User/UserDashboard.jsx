@@ -89,6 +89,7 @@ const UserDashboard = () => {
     const mp = dashData?.mealPayment || {};
     const isCoachUser = dashData?.userType === 'coach' || user?.role === 'coach';
     const isCautionPaid = Boolean(cd.paid && cd.amount > 0);
+    const isCautionRefunded = cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed';
     const mealPaidValue = Number(mp.paidAmount ?? (mp.paid ? mp.amount : 0) ?? 0);
     const mealTotalValue = Number(mp.totalAmount ?? mp.amount ?? 0);
     const isMealPaid = Boolean(mp.paid && mealPaidValue > 0);
@@ -616,8 +617,8 @@ const UserDashboard = () => {
                                                     <Typography variant="body2" color="#64748b" sx={{ width: '130px', flexShrink: 0 }}>
                                                         Caution Deposit:
                                                     </Typography>
-                                                    <Typography variant="body2" fontWeight="700" color={isCautionPaid ? '#166534' : '#64748b'}>
-                                                        ₹{Number(cd.amount || 2000).toLocaleString('en-IN')} ({isCautionPaid ? 'Paid' : 'Unpaid'})
+                                                    <Typography variant="body2" fontWeight="700" color={isCautionRefunded ? '#0369a1' : (isCautionPaid ? '#166534' : '#64748b')}>
+                                                        ₹{Number(cd.amount || 2000).toLocaleString('en-IN')} ({isCautionRefunded ? 'Refund Completed' : (isCautionPaid ? 'Paid' : 'Unpaid')})
                                                     </Typography>
                                                 </Box>
                                                 )}

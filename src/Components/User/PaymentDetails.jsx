@@ -30,6 +30,7 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
 
     const isCoachUser = dashData?.userType === 'coach' || user?.role === 'coach';
     const isCautionPaid = Boolean(cd.paid && cd.amount > 0);
+    const isCautionRefunded = cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed';
     const mealPaidValue = Number(mp.paidAmount ?? (mp.paid ? mp.amount : 0) ?? 0);
     const isMealPaid = Boolean(mp.paid && mealPaidValue > 0);
     const displayMealsCount = mp.paidMealsCount > 0 ? mp.paidMealsCount : (mp.optedMealsCount || 0);
@@ -82,6 +83,8 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
                 building: cd.building || acc?.hostelName || acc?.building || '',
                 universityName: cd.universityName || playerDetails?.university || user?.university || '',
                 paidAt: cd.paidAt,
+                refundStatus: cd.refundStatus,
+                refundedAt: cd.refundedAt,
                 isCoach: dashData?.userType === 'coach' || user?.role === 'coach'
             });
             toast.success('Caution Deposit receipt downloaded successfully!', { id: 'cd-receipt-toast' });
@@ -465,29 +468,67 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
                         <Chip
                             icon={isCautionPaid ? <CheckCircleIcon sx={{ fontSize: '16px !important', color: '#166534 !important' }} /> : <AccessTimeIcon sx={{ fontSize: '16px !important' }} />}
                             label={
-                                (cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed')
-                                    ? 'REFUND COMPLETED'
+                                isCautionRefunded
+                                    ? 'REFUND SUCCESSFUL'
                                     : isCautionPaid ? 'PAID' : 'UNPAID'
                             }
                             size="small"
                             sx={{
                                 fontWeight: 800,
-                                bgcolor: (cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed') ? '#e0f2fe' : (isCautionPaid ? '#dcfce7' : '#f1f5f9'),
-                                color: (cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed') ? '#0369a1' : (isCautionPaid ? '#166534' : '#64748b'),
-                                border: (cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed') ? '1px solid #7dd3fc' : (isCautionPaid ? '1px solid #86efac' : '1px solid #cbd5e1')
+                                bgcolor: isCautionPaid ? '#dcfce7' : '#f1f5f9',
+                                color: isCautionPaid ? '#166534' : '#64748b',
+                                border: isCautionPaid ? '1px solid #86efac' : '1px solid #cbd5e1'
                             }}
                         />
                     </Box>
 
                     <CardContent sx={{ p: 3, flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
-                        {isCautionPaid ? (
+                        {isCautionRefunded ? (
+                            <Box sx={{
+                                flexGrow: 1,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                textAlign: 'center',
+                                py: 5,
+                                px: 3,
+                                bgcolor: '#f0fdf4',
+                                borderRadius: 3,
+                                border: '1px solid #bbf7d0',
+                                my: 'auto'
+                            }}>
+                                <Box sx={{
+                                    width: 84,
+                                    height: 84,
+                                    borderRadius: '50%',
+                                    bgcolor: '#dcfce7',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    mb: 2,
+                                    boxShadow: '0 6px 20px rgba(22, 163, 74, 0.16)'
+                                }}>
+                                    <CheckCircleIcon sx={{ fontSize: 54, color: '#16a34a' }} />
+                                </Box>
+                                <Typography variant="h5" fontWeight="800" color="#15803d" sx={{ mb: 0.75 }}>
+                                    Refund Successful
+                                </Typography>
+                                <Typography variant="h4" fontWeight="900" color="#0f172a" sx={{ mb: 1 }}>
+                                    ₹{Number(cd.amount || 0).toLocaleString('en-IN')}
+                                </Typography>
+                                <Typography variant="body2" color="#475569" sx={{ maxWidth: 320 }}>
+                                    Caution deposit has been successfully refunded.
+                                </Typography>
+                            </Box>
+                        ) : isCautionPaid ? (
                             <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
                                 <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, mb: 2.5 }}>
                                     <Typography variant="h3" fontWeight="800" color="#16a34a">
                                         ₹{Number(cd.amount || 0).toLocaleString('en-IN')}
                                     </Typography>
-                                    <Typography variant="subtitle1" fontWeight="700" color={(cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed') ? '#0369a1' : '#16a34a'}>
-                                        {(cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed') ? 'Refund Completed' : 'Paid'}
+                                    <Typography variant="subtitle1" fontWeight="700" color="#16a34a">
+                                        Paid
                                     </Typography>
                                 </Box>
 
@@ -549,26 +590,22 @@ const PaymentDetails = ({ onBack, dashData, user }) => {
 
                                 {/* Refund Policy Alert */}
                                 <Box sx={{
-                                    bgcolor: (cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed') ? '#f0f9ff' : '#f0fdf4',
+                                    bgcolor: '#f0fdf4',
                                     p: 2,
                                     borderRadius: 2,
-                                    border: (cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed') ? '1px solid #bae6fd' : '1px solid #bbf7d0',
+                                    border: '1px solid #bbf7d0',
                                     mb: 3,
                                     display: 'flex',
                                     alignItems: 'flex-start',
                                     gap: 1.25
                                 }}>
-                                    <InfoIcon sx={{ fontSize: 20, color: (cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed') ? '#0284c7' : '#16a34a', mt: 0.2, flexShrink: 0 }} />
+                                    <InfoIcon sx={{ fontSize: 20, color: '#16a34a', mt: 0.2, flexShrink: 0 }} />
                                     <Typography variant="caption" color="#334155" sx={{ lineHeight: 1.55 }}>
-                                        {(cd.refundStatus === 'Refunded' || cd.refundStatus === 'Refund Completed') ? (
-                                            <>Caution deposit of <strong>₹{Number(cd.amount || 0).toLocaleString('en-IN')}</strong> has been <strong>successfully refunded</strong> to your representative.</>
-                                        ) : (
-                                            <>Caution deposit of <strong>₹{Number(cd.amount || 0).toLocaleString('en-IN')}</strong> is <strong>100% refundable</strong> at the time of vacating the hostel room and returning keys, subject to room clearance and no property damage.</>
-                                        )}
+                                        Caution deposit of <strong>₹{Number(cd.amount || 0).toLocaleString('en-IN')}</strong> is <strong>100% refundable</strong> at the time of vacating the hostel room and returning keys, subject to room clearance and no property damage.
                                     </Typography>
                                 </Box>
 
-                                {(cd.refundStatus !== 'Refunded' && cd.refundStatus !== 'Refund Completed' && (isCautionPayer || isCoachUser)) && (
+                                {(isCautionPayer || isCoachUser) && (
                                     <Box sx={{ mt: 'auto' }}>
                                         <Button
                                             variant="contained"
