@@ -65,6 +65,38 @@ const sumOfflineCollected = (records) => records.reduce(
     { total: 0, count: 0 }
 );
 
+const MEAL_ORDER = { Breakfast: 0, Lunch: 1, Dinner: 2 };
+const MEAL_PRICES = { Breakfast: 50, Lunch: 100, Dinner: 100 };
+
+const formatShortMealDate = (dateStr) => {
+    if (!dateStr) return '—';
+    const d = new Date(`${String(dateStr).split('T')[0]}T00:00:00`);
+    if (Number.isNaN(d.getTime())) return String(dateStr);
+    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+};
+
+const groupMealKeysByDate = (mealKeys = []) => {
+    const byDate = new Map();
+    for (const raw of (Array.isArray(mealKeys) ? mealKeys : [])) {
+        const key = String(raw || '').trim();
+        const idx = key.lastIndexOf('_');
+        if (idx <= 0) continue;
+        const date = key.slice(0, idx);
+        const mealRaw = key.slice(idx + 1).toLowerCase();
+        const meal = mealRaw.charAt(0).toUpperCase() + mealRaw.slice(1);
+        if (!MEAL_PRICES[meal]) continue;
+        if (!byDate.has(date)) byDate.set(date, new Set());
+        byDate.get(date).add(meal);
+    }
+    return Array.from(byDate.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([date, mealSet]) => {
+            const meals = Array.from(mealSet).sort((a, b) => (MEAL_ORDER[a] ?? 9) - (MEAL_ORDER[b] ?? 9));
+            const amount = meals.reduce((sum, m) => sum + (MEAL_PRICES[m] || 0), 0);
+            return { date, meals, amount };
+        });
+};
+
 const getOfflineDisplayAmount = (item) => (
     (item?.mealPaymentStatus === 'PAID' || item?.mealPaymentStatus === 'PARTIAL')
         ? Number(item?.mealPaidAmount || item?.mealTotalAmount || 0)
@@ -1460,15 +1492,34 @@ const Payments = () => {
                                                     </TableRow>
                                                 </TableHead>
                                                 <TableBody>
-                                                    {(selectedDetail.playersSummary || []).map((pl, idx) => (
-                                                        <TableRow key={idx}>
-                                                            <TableCell sx={{ fontSize: '0.8rem' }}>{pl.playerName}</TableCell>
-                                                            <TableCell sx={{ fontSize: '0.8rem' }}>{pl.mobileNo}</TableCell>
-                                                            <TableCell align="right" sx={{ fontSize: '0.8rem', fontWeight: 600 }}>
-                                                                ₹{Number(pl.actualAmount || 0).toLocaleString('en-IN')}
-                                                            </TableCell>
-                                                        </TableRow>
-                                                    ))}
+                                                    {(selectedDetail.playersSummary || []).map((pl, idx) => {
+                                                        const plGroups = groupMealKeysByDate(pl.paidMealKeys || pl.mealKeys || []);
+                                                        return (
+                                                            <TableRow key={idx}>
+                                                                <TableCell sx={{ fontSize: '0.8rem' }}>
+                                                                    <Typography variant="body2" sx={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                                                                        {pl.playerName}
+                                                                    </Typography>
+                                                                    {plGroups.length > 0 && (
+                                                                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.5 }}>
+                                                                            {plGroups.map(g => (
+                                                                                <Chip
+                                                                                    key={g.date}
+                                                                                    label={`${formatShortMealDate(g.date)}: ${g.meals.join(', ')}`}
+                                                                                    size="small"
+                                                                                    sx={{ height: 20, fontSize: '0.68rem', bgcolor: '#eff6ff', color: '#1d4ed8', fontWeight: 600 }}
+                                                                                />
+                                                                            ))}
+                                                                        </Box>
+                                                                    )}
+                                                                </TableCell>
+                                                                <TableCell sx={{ fontSize: '0.8rem' }}>{pl.mobileNo}</TableCell>
+                                                                <TableCell align="right" sx={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                                                                    ₹{Number(pl.actualAmount || 0).toLocaleString('en-IN')}
+                                                                </TableCell>
+                                                            </TableRow>
+                                                        );
+                                                    })}
                                                 </TableBody>
                                             </Table>
                                         </Paper>
@@ -1477,63 +1528,129 @@ const Payments = () => {
                             )}
 
                             {/* Offline Food Payment Details */}
-                            {detailType === 'offline' && (
-                                <Box
-                                    sx={{
-                                        display: 'grid',
-                                        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                                        gap: 2
-                                    }}
-                                >
-                                    <Box>
-                                        <Typography variant="caption" sx={{ color: '#64748b' }}>Player Name</Typography>
-                                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                                            {selectedDetail.playerName}
-                                        </Typography>
-                                    </Box>
-                                    <Box>
-                                        <Typography variant="caption" sx={{ color: '#64748b' }}>Mobile Number</Typography>
-                                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                                            {selectedDetail.mobileNo || '—'}
-                                        </Typography>
-                                    </Box>
-                                    <Box>
-                                        <Typography variant="caption" sx={{ color: '#64748b' }}>AIU ID</Typography>
-                                        <Typography variant="body2">
-                                            {selectedDetail.aiuId || '—'}
-                                        </Typography>
-                                    </Box>
-                                    <Box>
-                                        <Typography variant="caption" sx={{ color: '#64748b' }}>Amount</Typography>
-                                        <Typography variant="body2" sx={{ fontWeight: 700, color: '#0f172a' }}>
-                                            ₹{getOfflineDisplayAmount(selectedDetail).toLocaleString('en-IN')}
-                                        </Typography>
-                                    </Box>
-                                    <Box>
-                                        <Typography variant="caption" sx={{ color: '#64748b' }}>Payment Status</Typography>
-                                        <Box sx={{ mt: 0.3 }}>
-                                            <Chip
-                                                label={selectedDetail.mealPaymentStatus || 'PENDING'}
-                                                size="small"
-                                                color={selectedDetail.mealPaymentStatus === 'PAID' ? 'success' : 'warning'}
-                                                sx={{ fontWeight: 700 }}
-                                            />
+                            {detailType === 'offline' && (() => {
+                                const isPaidOrPartial = selectedDetail.mealPaymentStatus === 'PAID' || selectedDetail.mealPaymentStatus === 'PARTIAL';
+                                const tokenSchedule = isPaidOrPartial
+                                    ? groupMealKeysByDate(Array.isArray(selectedDetail.paidMealKeys) ? selectedDetail.paidMealKeys : [])
+                                    : [];
+
+                                return (
+                                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                                        <Box
+                                            sx={{
+                                                display: 'grid',
+                                                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                                                gap: 2
+                                            }}
+                                        >
+                                            <Box>
+                                                <Typography variant="caption" sx={{ color: '#64748b' }}>Player Name</Typography>
+                                                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                                    {selectedDetail.playerName}
+                                                </Typography>
+                                            </Box>
+                                            <Box>
+                                                <Typography variant="caption" sx={{ color: '#64748b' }}>Mobile Number</Typography>
+                                                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                                    {selectedDetail.mobileNo || '—'}
+                                                </Typography>
+                                            </Box>
+                                            <Box>
+                                                <Typography variant="caption" sx={{ color: '#64748b' }}>AIU ID</Typography>
+                                                <Typography variant="body2">
+                                                    {selectedDetail.aiuId || '—'}
+                                                </Typography>
+                                            </Box>
+                                            <Box>
+                                                <Typography variant="caption" sx={{ color: '#64748b' }}>Amount</Typography>
+                                                <Typography variant="body2" sx={{ fontWeight: 700, color: '#0f172a' }}>
+                                                    ₹{getOfflineDisplayAmount(selectedDetail).toLocaleString('en-IN')}
+                                                </Typography>
+                                            </Box>
+                                            <Box>
+                                                <Typography variant="caption" sx={{ color: '#64748b' }}>Payment Status</Typography>
+                                                <Box sx={{ mt: 0.3 }}>
+                                                    <Chip
+                                                        label={selectedDetail.mealPaymentStatus || 'PENDING'}
+                                                        size="small"
+                                                        color={selectedDetail.mealPaymentStatus === 'PAID' ? 'success' : 'warning'}
+                                                        sx={{ fontWeight: 700 }}
+                                                    />
+                                                </Box>
+                                            </Box>
+                                            <Box>
+                                                <Typography variant="caption" sx={{ color: '#64748b' }}>Collected By</Typography>
+                                                <Typography variant="body2">
+                                                    {selectedDetail.mealCollectedBy || 'Admin Desk'}
+                                                </Typography>
+                                            </Box>
+                                            <Box sx={{ gridColumn: 'span 2' }}>
+                                                <Typography variant="caption" sx={{ color: '#64748b' }}>Paid Date & Time</Typography>
+                                                <Typography variant="body2">
+                                                    {selectedDetail.mealPaidAt ? new Date(selectedDetail.mealPaidAt).toLocaleString('en-IN') : 'Pending Collection'}
+                                                </Typography>
+                                            </Box>
                                         </Box>
+
+                                        {tokenSchedule.length > 0 && (
+                                            <Box sx={{ borderTop: '1px solid #e2e8f0', pt: 1.75 }}>
+                                                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1, flexWrap: 'wrap', gap: 1 }}>
+                                                    <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                                                        <RestaurantMenuIcon sx={{ fontSize: 17, color: '#0b5299' }} />
+                                                        Paid Food Tokens (Date-wise)
+                                                    </Typography>
+                                                    <Typography variant="caption" sx={{ fontWeight: 700, color: '#64748b' }}>
+                                                        {tokenSchedule.reduce((s, g) => s + g.meals.length, 0)} Meals ({tokenSchedule.length} {tokenSchedule.length === 1 ? 'Day' : 'Days'})
+                                                    </Typography>
+                                                </Box>
+                                                <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden', borderColor: '#e2e8f0' }}>
+                                                    <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+                                                        {tokenSchedule.map((grp, idx) => (
+                                                            <Box
+                                                                key={grp.date}
+                                                                sx={{
+                                                                    display: 'flex',
+                                                                    justifyContent: 'space-between',
+                                                                    alignItems: 'center',
+                                                                    flexWrap: 'wrap',
+                                                                    gap: 1,
+                                                                    px: 1.75,
+                                                                    py: 1.1,
+                                                                    bgcolor: idx % 2 === 0 ? '#f8fafc' : '#ffffff',
+                                                                    borderBottom: idx < tokenSchedule.length - 1 ? '1px solid #e2e8f0' : 'none'
+                                                                }}
+                                                            >
+                                                                <Typography variant="body2" sx={{ fontWeight: 700, color: '#1e293b', minWidth: 105 }}>
+                                                                    {formatShortMealDate(grp.date)}
+                                                                </Typography>
+                                                                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.6, flex: 1 }}>
+                                                                    {grp.meals.map(m => (
+                                                                        <Chip
+                                                                            key={m}
+                                                                            label={`${m} (₹${MEAL_PRICES[m]})`}
+                                                                            size="small"
+                                                                            sx={{
+                                                                                height: 22,
+                                                                                fontSize: '0.72rem',
+                                                                                fontWeight: 700,
+                                                                                bgcolor: '#dcfce7',
+                                                                                color: '#166534'
+                                                                            }}
+                                                                        />
+                                                                    ))}
+                                                                </Box>
+                                                                <Typography variant="body2" sx={{ fontWeight: 800, color: '#0b5299' }}>
+                                                                    ₹{grp.amount.toLocaleString('en-IN')}
+                                                                </Typography>
+                                                            </Box>
+                                                        ))}
+                                                    </Box>
+                                                </Paper>
+                                            </Box>
+                                        )}
                                     </Box>
-                                    <Box>
-                                        <Typography variant="caption" sx={{ color: '#64748b' }}>Collected By</Typography>
-                                        <Typography variant="body2">
-                                            {selectedDetail.mealCollectedBy || 'Admin Desk'}
-                                        </Typography>
-                                    </Box>
-                                    <Box sx={{ gridColumn: 'span 2' }}>
-                                        <Typography variant="caption" sx={{ color: '#64748b' }}>Paid Date & Time</Typography>
-                                        <Typography variant="body2">
-                                            {selectedDetail.mealPaidAt ? new Date(selectedDetail.mealPaidAt).toLocaleString('en-IN') : 'Pending Collection'}
-                                        </Typography>
-                                    </Box>
-                                </Box>
-                            )}
+                                );
+                            })()}
 
                             {/* Caution Deposit Details */}
                             {detailType === 'caution' && (
