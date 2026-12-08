@@ -308,6 +308,43 @@ export const foodTokenAPI = {
             method: 'PUT',
             body: JSON.stringify(payload)
         }, true),
+    getMealsConfig: () => apiFetch('/food-tokens/meals-config', {}, true),
+    createMealsConfig: (payload) =>
+        apiFetch('/food-tokens/meals-config', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        }, true),
+    updateMealsConfig: (id, payload) =>
+        apiFetch(`/food-tokens/meals-config/${id}`, {
+            method: 'PUT',
+            body: JSON.stringify(payload)
+        }, true),
+    deleteMealsConfig: (id) =>
+        apiFetch(`/food-tokens/meals-config/${id}`, {
+            method: 'DELETE'
+        }, true),
+    getEventCoupons: (params = {}) => {
+        const cleanParams = new URLSearchParams();
+        Object.entries(params).forEach(([k, v]) => {
+            if (v !== undefined && v !== null && v !== '') cleanParams.append(k, v);
+        });
+        const q = cleanParams.toString();
+        return apiFetch(`/food-tokens/event-coupons${q ? `?${q}` : ''}`, {}, true);
+    },
+    issueEventMealCoupons: (payload) =>
+        apiFetch('/food-tokens/event-coupons/issue', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        }, true),
+    reprintEventCoupon: (id) =>
+        apiFetch(`/food-tokens/event-coupons/${id}/reprint`, {
+            method: 'POST'
+        }, true),
+    cancelEventCoupon: (id, reason) =>
+        apiFetch(`/food-tokens/event-coupons/${id}/cancel`, {
+            method: 'POST',
+            body: JSON.stringify({ reason })
+        }, true),
 };
 
 // Route Map APIs
