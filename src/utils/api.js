@@ -511,5 +511,46 @@ export const paymentAPI = {
         }, true)
 };
 
+// Meals Payment (Student Mobile-based Food Coupon Razorpay) APIs
+export const mealsPaymentAPI = {
+    getStatusByMobile: (mealConfigId, mobileNo) => {
+        const params = new URLSearchParams({
+            mealConfigId: String(mealConfigId || ''),
+            mobileNo: String(mobileNo || '')
+        });
+        return apiFetch(`/meals-payments/status?${params.toString()}`, {}, true);
+    },
+
+    getList: (mealConfigId = '') => {
+        const params = new URLSearchParams();
+        if (mealConfigId) params.set('mealConfigId', String(mealConfigId));
+        const q = params.toString();
+        return apiFetch(`/meals-payments/list${q ? `?${q}` : ''}`, {}, true);
+    },
+
+    createOrder: (payload) =>
+        apiFetch('/meals-payments/create-order', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        }, true),
+
+    verifyPayment: (payload) =>
+        apiFetch('/meals-payments/verify', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        }, true),
+
+    syncPending: (mealConfigId = '') =>
+        apiFetch('/meals-payments/sync', {
+            method: 'POST',
+            body: JSON.stringify({ mealConfigId })
+        }, true),
+
+    markPrinted: (id) =>
+        apiFetch(`/meals-payments/${id}/mark-printed`, {
+            method: 'POST'
+        }, true)
+};
+
 export default apiFetch;
 

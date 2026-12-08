@@ -11,6 +11,7 @@ import OrganizingCommitee from './Components/Admin/OrganizingCommitee'
 import PlayersMapping from './Components/Admin/PlayersMapping'
 import HostelProvision from './Components/Admin/HostelProvision'
 import FoodTokens from './Components/Admin/FoodTokens'
+import MealsPayment from './Components/Admin/MealsPayment'
 import MealsCoupons from './Components/Admin/MealsCoupons'
 import MealsConfig from './Components/Admin/MealsConfig'
 import QRScanner from './Components/Admin/QRScanner'
@@ -217,6 +218,7 @@ function App() {
           <Route path="/admin/players-mapping" element={<PlayersMapping />} />
           <Route path="/admin/hostel-provision" element={<HostelProvision />} />
           <Route path="/admin/food-tokens" element={<FoodTokens />} />
+          <Route path="/admin/meals-payment" element={<MealsPayment />} />
           <Route path="/admin/meals-coupons" element={<MealsCoupons />} />
           <Route path="/admin/meals-config" element={<MealsConfig />} />
           <Route path="/admin/qr-scanner" element={<QRScanner />} />
