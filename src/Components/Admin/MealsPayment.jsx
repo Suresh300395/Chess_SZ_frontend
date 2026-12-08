@@ -438,6 +438,10 @@ const MealsPayment = () => {
     };
 
     const handlePrintPaymentCoupons = async (paymentRow) => {
+        if (paymentRow?.printed) {
+            toast.info('Coupons for this payment have already been printed.');
+            return;
+        }
         try {
             const res = await mealsPaymentAPI.getStatusByMobile(paymentRow.mealConfigId, paymentRow.mobileNo);
             const data = await res.json();
@@ -1044,14 +1048,14 @@ const MealsPayment = () => {
                                                     <Tooltip
                                                         title={
                                                             row.printedAt
-                                                                ? `Printed ${row.printCount || 1}x by ${row.printedBy || 'Admin'} at ${new Date(row.printedAt).toLocaleString('en-IN')}`
-                                                                : `Printed ${row.printCount || 1}x`
+                                                                ? `Printed by ${row.printedBy || 'Admin'} at ${new Date(row.printedAt).toLocaleString('en-IN')} (Reprint disabled)`
+                                                                : 'Already Printed (Reprint disabled)'
                                                         }
                                                     >
                                                         <Chip
                                                             size="small"
                                                             icon={<CheckCircleIcon sx={{ fontSize: '13px !important' }} />}
-                                                            label={row.printCount > 1 ? `Printed (${row.printCount}x)` : 'Printed'}
+                                                            label="Printed"
                                                             sx={{
                                                                 height: 22,
                                                                 fontSize: '0.68rem',
@@ -1063,23 +1067,25 @@ const MealsPayment = () => {
                                                         />
                                                     </Tooltip>
                                                 ) : (
-                                                    <Chip
-                                                        size="small"
-                                                        label="Not Printed"
-                                                        sx={{
-                                                            height: 22,
-                                                            fontSize: '0.68rem',
-                                                            fontWeight: 700,
-                                                            bgcolor: '#fef3c7',
-                                                            color: '#b45309'
-                                                        }}
-                                                    />
+                                                    <>
+                                                        <Chip
+                                                            size="small"
+                                                            label="Not Printed"
+                                                            sx={{
+                                                                height: 22,
+                                                                fontSize: '0.68rem',
+                                                                fontWeight: 700,
+                                                                bgcolor: '#fef3c7',
+                                                                color: '#b45309'
+                                                            }}
+                                                        />
+                                                        <Tooltip title="Print Meal Coupons">
+                                                            <IconButton size="small" color="primary" onClick={() => handlePrintPaymentCoupons(row)}>
+                                                                <PrintIcon fontSize="small" />
+                                                            </IconButton>
+                                                        </Tooltip>
+                                                    </>
                                                 )}
-                                                <Tooltip title={row.printed ? 'Reprint Meal Coupons' : 'Print Meal Coupons'}>
-                                                    <IconButton size="small" color="primary" onClick={() => handlePrintPaymentCoupons(row)}>
-                                                        <PrintIcon fontSize="small" />
-                                                    </IconButton>
-                                                </Tooltip>
                                             </Box>
                                         </TableCell>
                                     </TableRow>

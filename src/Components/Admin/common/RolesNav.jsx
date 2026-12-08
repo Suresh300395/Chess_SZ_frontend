@@ -13,7 +13,6 @@ import MapIcon from '@mui/icons-material/Map';
 import ApartmentIcon from '@mui/icons-material/Apartment';
 import SchoolIcon from '@mui/icons-material/School';
 import AssessmentIcon from '@mui/icons-material/Assessment';
-import ConfirmationNumberIcon from '@mui/icons-material/ConfirmationNumber';
 import TuneIcon from '@mui/icons-material/Tune';
 
 export const ALL_ADMIN_MODULES = [
@@ -24,7 +23,7 @@ export const ALL_ADMIN_MODULES = [
     { id: 'hostel-provision', name: 'Accommodation', path: '/admin/hostel-provision', icon: <HotelIcon />, description: 'Hostel room allocation & management' },
     { id: 'food-tokens', name: 'Food Tokens', path: '/admin/food-tokens', icon: <RestaurantIcon />, description: 'Food tokens issuance & redemption' },
     { id: 'meals-payment', name: 'Meals Payment', path: '/admin/meals-payment', icon: <PaymentsIcon />, description: 'Collect Razorpay meal payments by student mobile' },
-    { id: 'meals-coupons', name: 'Meals Coupons', path: '/admin/meals-coupons', icon: <ConfirmationNumberIcon />, description: 'Manage meals coupons' },
+    { id: 'meals-report', name: 'Meals Report', path: '/admin/meals-report', icon: <AssessmentIcon />, description: 'Student meals report with date & meal filters' },
     { id: 'meals-config', name: 'Meals Config', path: '/admin/meals-config', icon: <TuneIcon />, description: 'Configure meals settings & pricing' },
     { id: 'qr-scanner', name: 'QR Scanner', path: '/admin/qr-scanner', icon: <QrCodeScannerIcon />, description: 'Scan & redeem food tokens' },
     { id: 'caution-deposite', name: 'Caution Deposit', path: '/admin/caution-deposite', icon: <PaymentsIcon />, description: 'Collect & refund caution deposits' },
@@ -57,7 +56,7 @@ export const getMenusByRole = (role, allowedModules = undefined) => {
         'hostel-provision',
         'food-tokens',
         'meals-payment',
-        'meals-coupons',
+        'meals-report',
         'meals-config',
         'qr-scanner',
         'caution-deposite',

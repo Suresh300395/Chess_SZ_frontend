@@ -549,7 +549,19 @@ export const mealsPaymentAPI = {
     markPrinted: (id) =>
         apiFetch(`/meals-payments/${id}/mark-printed`, {
             method: 'POST'
-        }, true)
+        }, true),
+
+    getReport: (filters = {}) => {
+        const params = new URLSearchParams();
+        if (filters.mealConfigId) params.set('mealConfigId', String(filters.mealConfigId));
+        if (filters.mealDate) params.set('mealDate', String(filters.mealDate));
+        if (filters.fromDate) params.set('fromDate', String(filters.fromDate));
+        if (filters.toDate) params.set('toDate', String(filters.toDate));
+        if (filters.mealType && filters.mealType !== 'ALL') params.set('mealType', String(filters.mealType));
+        if (filters.search) params.set('search', String(filters.search));
+        const q = params.toString();
+        return apiFetch(`/meals-payments/report${q ? `?${q}` : ''}`, {}, true);
+    }
 };
 
 export default apiFetch;
