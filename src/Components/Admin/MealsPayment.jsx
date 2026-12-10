@@ -36,6 +36,7 @@ import LunchDiningIcon from '@mui/icons-material/LunchDining';
 import DinnerDiningIcon from '@mui/icons-material/DinnerDining';
 import PhoneAndroidIcon from '@mui/icons-material/PhoneAndroid';
 import PrintIcon from '@mui/icons-material/Print';
+import DownloadIcon from '@mui/icons-material/Download';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import SyncIcon from '@mui/icons-material/Sync';
 import SearchIcon from '@mui/icons-material/Search';
@@ -43,6 +44,7 @@ import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import TuneIcon from '@mui/icons-material/Tune';
 import LockIcon from '@mui/icons-material/Lock';
+import * as XLSX from 'xlsx';
 import io from 'socket.io-client';
 import { toast } from 'sonner';
 import { foodTokenAPI, mealsPaymentAPI, SOCKET_URL } from '../../utils/api';
@@ -518,6 +520,56 @@ const MealsPayment = () => {
         return filteredPayments.slice(start, start + rowsPerPage);
     }, [filteredPayments, page, rowsPerPage]);
 
+    const handleDownloadExcel = () => {
+        if (filteredPayments.length === 0) {
+            toast.info('No paid meals transactions to export.');
+            return;
+        }
+        const rows = filteredPayments.map((r, idx) => ({
+            'S.No': idx + 1,
+            'Event Name': r.eventName || activeConfig?.eventName || '',
+            'Student Mobile': r.mobileNo || '',
+            'Student Name': r.participantName || `Student ${r.mobileNo}`,
+            'University / Dept': r.organization || '',
+            'Paid Meal Options': (r.paidMealKeys || []).map((k) => {
+                const [d, m] = k.split('_');
+                return `${formatDisplayDate(d)} (${m})`;
+            }).join(', '),
+            'Total Meals': Array.isArray(r.paidMealKeys) ? r.paidMealKeys.length : 0,
+            'Amount (INR)': Number(r.amount || 0),
+            'Razorpay Order ID': r.orderId || '',
+            'Razorpay Payment ID': r.paymentId || '',
+            'Status': r.status || 'PAID',
+            'Confirmed Via': r.confirmedVia === 'SYNC' ? 'Synced' : 'Direct',
+            'Coupon Print Status': r.printed ? 'Printed' : 'Not Printed',
+            'Paid At': r.paidAt ? new Date(r.paidAt).toLocaleString('en-IN') : ''
+        }));
+
+        const worksheet = XLSX.utils.json_to_sheet(rows);
+        worksheet['!cols'] = [
+            { wch: 6 },
+            { wch: 24 },
+            { wch: 15 },
+            { wch: 22 },
+            { wch: 20 },
+            { wch: 36 },
+            { wch: 12 },
+            { wch: 12 },
+            { wch: 22 },
+            { wch: 22 },
+            { wch: 10 },
+            { wch: 14 },
+            { wch: 18 },
+            { wch: 20 }
+        ];
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, worksheet, 'Paid Meals Transactions');
+
+        const today = new Date().toISOString().slice(0, 10);
+        XLSX.writeFile(workbook, `Paid_Meals_Transactions_${today}.xlsx`);
+        toast.success(`Downloaded Excel (${filteredPayments.length} records).`);
+    };
+
     if (loading) {
         return (
             <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
@@ -920,25 +972,45 @@ const MealsPayment = () => {
                             Razorpay-verified student meal payments &amp; issued food coupons
                         </Typography>
                     </Box>
-                    <TextField
-                        size="small"
-                        placeholder="Search mobile, name, order ID..."
-                        value={searchQuery}
-                        onChange={(e) => {
-                            setSearchQuery(e.target.value);
-                            setPage(0);
-                        }}
-                        sx={{ minWidth: { xs: '100%', sm: 280 } }}
-                        slotProps={{
-                            input: {
-                                startAdornment: (
-                                    <InputAdornment position="start">
-                                        <SearchIcon fontSize="small" color="action" />
-                                    </InputAdornment>
-                                )
-                            }
-                        }}
-                    />
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap', width: { xs: '100%', sm: 'auto' } }}>
+                        <TextField
+                            size="small"
+                            placeholder="Search mobile, name, order ID..."
+                            value={searchQuery}
+                            onChange={(e) => {
+                                setSearchQuery(e.target.value);
+                                setPage(0);
+                            }}
+                            sx={{ minWidth: { xs: '100%', sm: 260 }, flex: { xs: 1, sm: 'none' } }}
+                            slotProps={{
+                                input: {
+                                    startAdornment: (
+                                        <InputAdornment position="start">
+                                            <SearchIcon fontSize="small" color="action" />
+                                        </InputAdornment>
+                                    )
+                                }
+                            }}
+                        />
+                        <Button
+                            variant="contained"
+                            size="small"
+                            startIcon={<DownloadIcon />}
+                            onClick={handleDownloadExcel}
+                            disabled={filteredPayments.length === 0}
+                            sx={{
+                                textTransform: 'none',
+                                fontWeight: 700,
+                                borderRadius: 2,
+                                height: 40,
+                                px: 2,
+                                bgcolor: '#059669',
+                                '&:hover': { bgcolor: '#047857' }
+                            }}
+                        >
+                            Download Excel
+                        </Button>
+                    </Box>
                 </Box>
 
                 <TableContainer sx={{ border: '1px solid #e2e8f0', borderRadius: 2 }}>
